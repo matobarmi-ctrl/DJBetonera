@@ -189,6 +189,7 @@ def _devnull() -> str:
 def _trabajo_separacion(cola: "mp.Queue", archivo: str, clave_modo: str, carpeta_salida: str,
                         formato: str, carpeta_modelos: str) -> None:
     modo = MODOS[clave_modo]
+    config.preparar_entorno()
     try:
         _instalar_reporte_tqdm(cola, modo.pasos)
         cola.put(Avance("estado", None, "Cargando el modelo de separación…"))

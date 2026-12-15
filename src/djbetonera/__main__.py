@@ -17,6 +17,10 @@ def main() -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
 
+    from .config import preparar_entorno
+
+    preparar_entorno()
+
     if "--diagnostico" in sys.argv:
         from .diagnostico import ejecutar
 

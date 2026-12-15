@@ -81,6 +81,19 @@ def buscar_binario(nombre: str) -> str | None:
     return shutil.which(nombre)
 
 
+def preparar_entorno() -> None:
+    """Pone los binarios incluidos (ffmpeg, ffprobe, deno) al inicio del PATH.
+
+    audio-separator y pydub llaman a "ffmpeg" por nombre, así que debe estar
+    en el PATH aunque William no tenga FFmpeg instalado en Windows.
+    """
+    carpeta_bin = carpeta_recursos() / "bin"
+    if carpeta_bin.is_dir():
+        actual = os.environ.get("PATH", "")
+        if str(carpeta_bin) not in actual.split(os.pathsep):
+            os.environ["PATH"] = str(carpeta_bin) + os.pathsep + actual
+
+
 def carpeta_modelos() -> Path:
     """Modelos de separación, en la carpeta privada de la app (siempre escribible).
 
