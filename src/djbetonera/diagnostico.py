@@ -68,11 +68,42 @@ def ejecutar() -> int:
                 raise RuntimeError(f"{fin.mensaje} {fin.archivos}")
             return f"{len(fin.archivos)} pistas en {time.monotonic() - inicio:.0f}s"
 
+    def _mezcla():
+        import numpy as np
+
+        from . import analisis, audio
+        from . import mezclador as mz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            elementos = []
+            for bpm in (100, 125):
+                beat = 60 / bpm
+                n = int(40 * beat * audio.SR)
+                y = np.zeros(n, np.float32)
+                t = np.arange(int(0.2 * audio.SR)) / audio.SR
+                golpe = (np.sin(2 * np.pi * 60 * t) * np.exp(-t / 0.05)).astype(np.float32)
+                for k in range(40):
+                    i = int(k * beat * audio.SR)
+                    y[i:i + len(golpe)] += golpe[: n - i] * (1.0 if k % 4 == 0 else 0.6)
+                ruta = Path(tmp) / f"{bpm}.flac"
+                audio.guardar(np.stack([y, y]) * 0.5, ruta, "FLAC")
+                a = analisis.analizar(ruta, usar_cache=False)
+                elementos.append(mz.Elemento(str(ruta), a.bpm, a.primer_compas, a.duracion))
+            detectados = [round(e.bpm, 1) for e in elementos]
+            if abs(detectados[0] - 100) > 1 or abs(detectados[1] - 125) > 1:
+                raise RuntimeError(f"tempo mal detectado: {detectados}")
+            for e in elementos[1:]:
+                e.compases_transicion = 2
+            mezcla, _ = mz.mezclar(mz.Proyecto(elementos, 112, final_apoteosico=True))
+            salida = audio.guardar(mezcla, Path(tmp) / "mezcla.mp3", "MP3")
+            return f"tempos {detectados} → 112 BPM, {mezcla.shape[1] / audio.SR:.0f} s, {salida.stat().st_size // 1024} KB"
+
     revisar("yt-dlp", _ytdlp)
     revisar("FFmpeg", lambda: _binario("ffmpeg"))
     revisar("Deno", lambda: _binario("deno"))
     revisar("Modelos", _modelos)
     revisar("Separación de prueba", _separacion)
+    revisar("Mezcla de prueba", _mezcla)
 
     informe = "\n".join(lineas) + f"\n\nRESULTADO: {'TODO BIEN' if ok else 'HAY PROBLEMAS'}\n"
     destino = config.carpeta_datos_app() / "diagnostico.txt"

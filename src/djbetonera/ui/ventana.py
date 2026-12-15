@@ -20,6 +20,7 @@ from ..config import Preferencias
 from .componentes import Reproductor, etiqueta
 from .estilos import hoja_estilo
 from .pestana_descargar import PestanaDescargar
+from .pestana_mezclar import PestanaMezclar
 from .pestana_separar import PestanaSeparar
 
 DEDICATORIA = "Hecho con cariño para William 🎧"
@@ -40,9 +41,24 @@ AYUDA = """
 varios minutos según el computador.</li>
 <li>Escucha cada pista y ábrelas desde su carpeta en tu programa de mezcla.</li>
 </ol>
+<h3>3. Mezclar</h3>
+<ol>
+<li>Agrega las canciones y ordénalas con <b>Subir</b> y <b>Bajar</b>. La app detecta solo el tempo
+y dónde empieza cada compás.</li>
+<li>Elige el <b>tempo base</b>: todas las canciones se ajustan a ese tempo sin cambiar el tono,
+así que ya no se desincronizan.</li>
+<li>Para cada canción elige cómo entra (fundido, filtro, eco o corte), un efecto y la versión
+(completa, sin voz, solo voz o solo ritmo, si la separaste antes).</li>
+<li>Si una canción queda a destiempo, marca su ritmo con la tecla <b>T</b>
+o corrige el pulso con los botones de medio pulso.</li>
+<li>Presiona <b>Crear mezcla</b>. Con la opción de Audition, cada canción se guarda como pista
+aparte ya sincronizada: en Audition basta con ponerlas todas al comienzo.</li>
+</ol>
 <h3>Atajos de teclado</h3>
 <ul>
-<li><b>Ctrl + 1 / Ctrl + 2</b>: cambiar de pestaña</li>
+<li><b>Ctrl + 1 / 2 / 3</b>: cambiar de pestaña</li>
+<li><b>T</b> (en Mezclar): marcar el ritmo de la canción elegida</li>
+<li><b>Ctrl + flecha arriba / abajo</b> (en Mezclar): mover la canción elegida</li>
 <li><b>Ctrl + más / Ctrl + menos</b>: agrandar o achicar la letra (<b>Ctrl + 0</b> la deja normal)</li>
 <li><b>Esc</b>: cancelar lo que se está haciendo</li>
 <li><b>F1</b>: esta ayuda</li>
@@ -70,7 +86,7 @@ class VentanaPrincipal(QMainWindow):
         cabecera = QHBoxLayout()
         textos = QVBoxLayout()
         textos.addWidget(etiqueta(NOMBRE_APP, "titulo", envolver=False))
-        textos.addWidget(etiqueta("Descarga tus canciones y separa sus pistas para mezclar.", "subtitulo"))
+        textos.addWidget(etiqueta("Descarga, separa y mezcla tus canciones al mismo ritmo.", "subtitulo"))
         cabecera.addLayout(textos, 1)
         self.btn_menos = QPushButton("A−")
         self.btn_menos.setAccessibleName("Achicar la letra")
@@ -96,15 +112,19 @@ class VentanaPrincipal(QMainWindow):
         self.pestana_separar = PestanaSeparar(self.prefs, self.reproductor)
         self.pestanas.addTab(self._con_scroll(self.pestana_descargar), "①  Descargar")
         self.pestanas.addTab(self._con_scroll(self.pestana_separar), "②  Separar pistas")
+        self.pestana_mezclar = PestanaMezclar(self.prefs, self.reproductor)
+        self.pestanas.addTab(self._con_scroll(self.pestana_mezclar), "③  Mezclar")
         self.pestanas.currentChanged.connect(lambda _: self.reproductor.detener())
         lay.addWidget(self.pestanas, 1)
         lay.addWidget(etiqueta(f"{DEDICATORIA}   ·   versión {__version__}", "pie"))
         self.setCentralWidget(central)
 
         self.pestana_descargar.separar_cancion.connect(self._ir_a_separar)
+        self.pestana_descargar.mezclar_cancion.connect(self._agregar_a_mezcla)
 
         QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self.pestanas.setCurrentIndex(0))
         QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self.pestanas.setCurrentIndex(1))
+        QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self.pestanas.setCurrentIndex(2))
         for tecla in ("Ctrl++", "Ctrl+="):
             QShortcut(QKeySequence(tecla), self, activated=lambda: self.cambiar_letra(+0.1))
         QShortcut(QKeySequence("Ctrl+-"), self, activated=lambda: self.cambiar_letra(-0.1))
@@ -126,6 +146,10 @@ class VentanaPrincipal(QMainWindow):
         self.pestanas.setCurrentIndex(1)
         if not self.pestana_separar.ocupada():
             self.pestana_separar.cargar_archivo(ruta)
+
+    def _agregar_a_mezcla(self, ruta: str) -> None:
+        self.pestanas.setCurrentIndex(2)
+        self.pestana_mezclar.agregar([ruta])
 
     def aplicar_estilo(self) -> None:
         QApplication.instance().setStyleSheet(hoja_estilo(self.prefs.tema, self.prefs.escala_letra))
@@ -154,13 +178,14 @@ class VentanaPrincipal(QMainWindow):
         caja.exec()
 
     def closeEvent(self, evento):  # noqa: N802
-        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada():
+        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada() or self.pestana_mezclar.ocupada():
             r = QMessageBox.question(self, "¿Salir?",
                                      "Hay una tarea en curso. Si sales ahora se cancelará. ¿Salir igual?")
             if r != QMessageBox.Yes:
                 evento.ignore()
                 return
             self.pestana_separar.cancelar()
+            self.pestana_mezclar.cancelar()
             self.pestana_descargar.cancelar()
             if self.pestana_descargar.hilo is not None:
                 self.pestana_descargar.hilo.wait(5000)

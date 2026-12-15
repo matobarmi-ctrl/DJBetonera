@@ -147,6 +147,7 @@ class PestanaSeparar(QWidget):
         self.barra.setAccessibleName("Avance de la separación")
         self.barra.setRange(0, 100)
         self.barra.setValue(0)
+        self.barra.setTextVisible(False)  # el avance se lee en el texto de estado
         self.lbl_estado = etiqueta("Elige una canción para empezar.", "estado")
         lay.addWidget(self.barra)
         lay.addWidget(self.lbl_estado)
@@ -166,7 +167,7 @@ class PestanaSeparar(QWidget):
         fila_r.addWidget(self.btn_abrir)
         lay.addLayout(fila_r)
 
-        QShortcut(QKeySequence("Escape"), self, activated=self.cancelar)
+        QShortcut(QKeySequence("Escape"), self, context=Qt.WidgetWithChildrenShortcut, activated=self.cancelar)
         self._modo_cambiado()
         self._actualizar_botones()
 

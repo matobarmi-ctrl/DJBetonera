@@ -486,6 +486,18 @@ def tarea_analizar(avisar: Avisar, archivo: str) -> dict:
     return asdict(a)
 
 
+def tarea_analizar_lista(avisar: Avisar, archivos: list[str]) -> list[dict]:
+    resultados = []
+    for i, archivo in enumerate(archivos):
+        avisar(100 * i / len(archivos), f"Detectando el ritmo de «{Path(archivo).stem}» "
+                                         f"({i + 1} de {len(archivos)})…")
+        try:
+            resultados.append({"archivo": archivo, **asdict(analisis.analizar(archivo))})
+        except (OSError, ValueError) as e:
+            resultados.append({"archivo": archivo, "error": str(e)})
+    return resultados
+
+
 def tarea_mezclar(avisar: Avisar, proyecto: dict, salida: str, formato: str,
                   carpeta_audition: str | None = None) -> list[str]:
     elementos = [Elemento(**e) for e in proyecto.pop("elementos")]

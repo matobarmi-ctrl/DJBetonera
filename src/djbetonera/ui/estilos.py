@@ -43,8 +43,28 @@ TEMAS = {
 TAMANO_BASE_PT = 11.0
 
 
+def _flechas(color: str) -> dict[str, str]:
+    """Escribe flechas SVG del color del tema (las flechas nativas no respetan los colores)."""
+    from ..config import carpeta_datos_app
+
+    carpeta = carpeta_datos_app() / "interfaz"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    formas = {"arriba": "M1 9 L8 2 L15 9", "abajo": "M1 2 L8 9 L15 2", "visto": "M2 6 L6 10 L14 1"}
+    rutas = {}
+    for nombre, d in formas.items():
+        ruta = carpeta / f"flecha_{nombre}_{color.lstrip('#')}.svg"
+        if not ruta.exists():
+            ruta.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="11" viewBox="0 0 16 11">'
+                            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2.6" '
+                            f'stroke-linecap="round" stroke-linejoin="round"/></svg>', encoding="utf-8")
+        rutas[nombre] = ruta.as_posix()
+    return rutas
+
+
 def hoja_estilo(tema: str, escala: float) -> str:
     c = TEMAS.get(tema, TEMAS["oscuro"])
+    flechas = _flechas(c["texto"])
+    visto = _flechas("#FFFFFF" if tema == "claro" else c["texto_acento"])["visto"]
     pt = TAMANO_BASE_PT * escala
     grande = pt * 1.25
     titulo = pt * 1.9
@@ -74,13 +94,33 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QTabBar::tab:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
     QTabBar::tab:focus {{ border: 3px solid {c['foco']}; }}
 
-    QLineEdit, QComboBox, QListWidget {{
+    QLineEdit, QComboBox, QListWidget, QSpinBox, QDoubleSpinBox {{
         background: {c['superficie']}; color: {c['texto']};
         border: 2px solid {c['borde']}; border-radius: 8px; padding: 8px 10px;
         selection-background-color: {c['acento']}; selection-color: {c['texto_acento']};
     }}
     QLineEdit {{ min-height: {alto_boton - 20}px; }}
-    QComboBox {{ min-height: {alto_boton - 20}px; }}
+    QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: {alto_boton - 20}px; }}
+    QCheckBox {{ spacing: 12px; padding: 6px; font-weight: 600; border: 2px solid transparent;
+                 border-radius: 8px; }}
+    QCheckBox::indicator {{
+        width: {int(18 * escala)}px; height: {int(18 * escala)}px;
+        border: 2px solid {c['texto2']}; border-radius: 5px; background: {c['superficie']};
+    }}
+    QCheckBox::indicator:checked {{ background: {c['marca']}; border-color: {c['marca']}; image: url({visto}); }}
+    QGroupBox:disabled, QLabel:disabled {{ color: {c['deshabilitado']}; }}
+    QAbstractSpinBox {{ padding-right: {int(30 * escala)}px; }}
+    QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+        width: {int(26 * escala)}px; background: {c['fondo']}; border-left: 2px solid {c['borde']};
+    }}
+    QAbstractSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 6px;
+                                   border-bottom: 1px solid {c['borde']}; }}
+    QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; border-bottom-right-radius: 6px; }}
+    QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: {c['superficie']}; }}
+    QAbstractSpinBox::up-arrow {{ image: url({flechas['arriba']}); width: {int(12 * escala)}px; height: {int(8 * escala)}px; }}
+    QAbstractSpinBox::down-arrow {{ image: url({flechas['abajo']}); width: {int(12 * escala)}px; height: {int(8 * escala)}px; }}
+    QComboBox::drop-down {{ width: {int(30 * escala)}px; border-left: 2px solid {c['borde']}; }}
+    QComboBox::down-arrow {{ image: url({flechas['abajo']}); width: {int(12 * escala)}px; height: {int(8 * escala)}px; }}
     QComboBox QAbstractItemView {{
         background: {c['superficie']}; color: {c['texto']};
         selection-background-color: {c['acento']}; selection-color: {c['texto_acento']};
@@ -103,6 +143,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QPushButton#principal:disabled {{ background: {c['superficie']}; color: {c['deshabilitado']}; }}
 
     QLineEdit:focus, QComboBox:focus, QListWidget:focus, QPushButton:focus,
+    QSpinBox:focus, QDoubleSpinBox:focus,
     QRadioButton:focus, QCheckBox:focus {{
         border: 3px solid {c['foco']};
     }}

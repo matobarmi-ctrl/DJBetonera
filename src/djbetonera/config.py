@@ -122,6 +122,10 @@ class Preferencias:
     genero: str = "Otros"
     modo_separacion: str = "voz_rapido"
     formato_pistas: str = "FLAC"
+    carpeta_mezclas: str = field(default_factory=lambda: str(carpeta_musica() / "Mezclas"))
+    formato_mezcla: str = "MP3"
+    exportar_audition: bool = False
+    final_apoteosico: bool = True
     escala_letra: float = 1.25
     tema: str = "oscuro"
 

@@ -5,3 +5,4 @@ yt-dlp[default]>=2025.11.12  # incluye yt-dlp-ejs (necesario para YouTube desde 
 audio-separator[cpu]>=0.30
 audioread>=3.0               # audio-separator lo usa pero no lo declara
 soundfile>=0.12
+pedalboard>=0.9.16            # cambio de tempo (Rubber Band) y efectos de audio

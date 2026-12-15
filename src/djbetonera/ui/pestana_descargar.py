@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -52,6 +52,7 @@ class HiloDescarga(QThread):
 
 class PestanaDescargar(QWidget):
     separar_cancion = Signal(str)  # ruta del archivo a separar
+    mezclar_cancion = Signal(str)  # ruta del archivo a agregar a la mezcla
 
     def __init__(self, prefs: Preferencias, reproductor: Reproductor):
         super().__init__()
@@ -125,6 +126,7 @@ class PestanaDescargar(QWidget):
         self.barra.setAccessibleName("Avance de la descarga")
         self.barra.setRange(0, 100)
         self.barra.setValue(0)
+        self.barra.setTextVisible(False)  # el avance se lee en el texto de estado
         self.lbl_estado = etiqueta("Pega un enlace y presiona Descargar.", "estado")
 
         lbl_lista = etiqueta("Canciones descargadas:", "seccion")
@@ -133,13 +135,16 @@ class PestanaDescargar(QWidget):
         self.lista.itemSelectionChanged.connect(self._seleccion_cambiada)
         self.lista.itemDoubleClicked.connect(lambda _: self._escuchar())
         self.btn_escuchar = QPushButton("▶  E&scuchar")
-        self.btn_separar = QPushButton("✂  Separar &pistas de esta canción")
+        self.btn_separar = QPushButton("✂  Separar &pistas")
+        self.btn_mezclar = QPushButton("🎛  Agregar a la &mezcla")
+        self.btn_mezclar.clicked.connect(lambda: self._ruta_seleccionada() and self.mezclar_cancion.emit(
+            self._ruta_seleccionada()))
         self.btn_abrir = QPushButton("Abrir carpe&ta")
         self.btn_escuchar.clicked.connect(self._escuchar)
         self.btn_separar.clicked.connect(self._separar_seleccion)
         self.btn_abrir.clicked.connect(self._abrir_seleccion)
         fila_lista = QHBoxLayout()
-        for b in (self.btn_escuchar, self.btn_separar, self.btn_abrir):
+        for b in (self.btn_escuchar, self.btn_separar, self.btn_mezclar, self.btn_abrir):
             fila_lista.addWidget(b)
 
         for w in (lbl_enlace,):
@@ -158,7 +163,7 @@ class PestanaDescargar(QWidget):
         lay.addWidget(self.lista, 1)
         lay.addLayout(fila_lista)
 
-        QShortcut(QKeySequence("Escape"), self, activated=self.cancelar)
+        QShortcut(QKeySequence("Escape"), self, context=Qt.WidgetWithChildrenShortcut, activated=self.cancelar)
         self._formato_cambiado()
         self._mostrar_carpeta()
         self._cargar_existentes()
@@ -247,7 +252,7 @@ class PestanaDescargar(QWidget):
 
     def _seleccion_cambiada(self) -> None:
         hay = self._ruta_seleccionada() is not None
-        for b in (self.btn_escuchar, self.btn_separar):
+        for b in (self.btn_escuchar, self.btn_separar, self.btn_mezclar):
             b.setEnabled(hay)
         self._actualizar_boton_escuchar(self.reproductor.actual)
 

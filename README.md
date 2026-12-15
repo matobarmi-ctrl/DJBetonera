@@ -6,18 +6,19 @@ Es un regalo de cumpleaños para William. Por eso está pensada para usarse con 
 
 ![Ícono](recursos/icono.png)
 
-## Qué hace (versión 0.1)
+## Qué hace (versión 0.2)
 
 | Pestaña | Función |
 |---|---|
 | **① Descargar** | Pega un enlace de YouTube u otro sitio y baja el audio. En «Calidad original» **no se vuelve a comprimir**. Cada canción se guarda en la carpeta de su género (Tropical, Pop, Tecno, Disco, Salsa, Rancheras…). |
 | **② Separar pistas** | Separa una canción en 2, 4 o 6 pistas con modelos de IA que funcionan **sin internet**. Cada pista se puede escuchar dentro de la app y se guarda en FLAC, WAV o MP3 para abrirla en Audition. |
+| **③ Mezclar** | Detecta el **tempo y los compases** de cada canción y las lleva a un **tempo base** común sin cambiar el tono. Las une en compases exactos con fundido, filtro de DJ, eco o corte, y agrega efectos (eco a tempo, reverb, radio). Puede usar versiones sin voz, solo voz o solo ritmo, y cerrar con un **final apoteósico**. Exporta en MP3, FLAC o WAV y, si se quiere, **pistas ya sincronizadas para Audition**. |
 
 Accesibilidad:
 - Letra escalable con `Ctrl +` y `Ctrl −`.
 - Tema oscuro y tema claro, ambos con contraste WCAG AA o superior (se verifica en `tests/test_contraste.py`).
 - Foco de teclado visible y textos accesibles para lector de pantalla.
-- Atajos: `Ctrl+1` y `Ctrl+2` para cambiar de pestaña, `Enter` para descargar, `Esc` para cancelar y `F1` para la ayuda.
+- Atajos: `Ctrl+1`, `Ctrl+2` y `Ctrl+3` para cambiar de pestaña, `Enter` para descargar, `T` para marcar el ritmo, `Ctrl+↑/↓` para ordenar, `Esc` para cancelar y `F1` para la ayuda.
 
 ## Instalar (para William)
 
@@ -40,6 +41,8 @@ Accesibilidad:
 | Pieza | Elección | Motivo |
 |---|---|---|
 | Descarga | [yt-dlp](https://github.com/yt-dlp/yt-dlp) + Deno | Es el estándar abierto. Desde nov-2025 YouTube exige un runtime JS (Deno), que viene incluido. No ejecuta código remoto (`remote_components=[]`). |
+| Tempo y efectos | [pedalboard](https://github.com/spotify/pedalboard) (Spotify) con Rubber Band | Usa el motor R2 con transientes nítidos. El motor R3 «alta calidad» corre el bombo hasta ±40 ms y desincroniza, como se midió en `tests/test_mezclador.py`. Los efectos (reverb, delay, filtros, compresor, limitador) son de calidad profesional. |
+| Análisis de ritmo | librosa + ajuste propio de grilla | Tempo con error menor a 0,02 % y compás con ±25 ms en pruebas. Se puede corregir a mano tocando el ritmo con la tecla T, útil para rancheras de tempo libre. |
 | Separación | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | Reúne los modelos de UVR y Demucs v4 en una librería mantenida. El repositorio original de Demucs fue archivado en 2025. |
 | Interfaz | PySide6 (Qt) | Nativa, accesible y con reproductor de audio integrado. |
 | Empaquetado | PyInstaller + Inno Setup en GitHub Actions | Se compila solo en Windows y se verifica con `--diagnostico` antes de publicar. |
@@ -58,14 +61,10 @@ Los tiempos se midieron en un entorno de 2 núcleos sin GPU. En el PC de William
 ## Hoja de ruta
 
 - [x] **v0.1**: descargar y separar.
-- [ ] **v0.2, Mezclador «base ajustable»**:
-  - Detecta el BPM y el compás de cada canción.
-  - Lleva todas las canciones a un mismo tempo, sin cambiar el tono, para que dejen de desincronizarse.
-  - Exporta pistas ya alineadas para Audition.
-- [ ] **v0.3, Efectos**:
-  - Eco y delay a tempo, reverb y filtros.
-  - Preset «Final apoteósico»: subida de filtro, redoble, eco que se repite al ritmo y reverb larga.
-- [ ] Exportar archivos `.stem.mp4`, compatibles con Mixxx 2.6, para mezclar en vivo.
+- [x] **v0.2**: mezclador con tempo base, transiciones en compás, efectos, final apoteósico y exportación para Audition.
+- [ ] Vista previa de cada transición antes de crear la mezcla completa.
+- [ ] Detección de tonalidad para sugerir canciones que combinan.
+- [ ] Mezcla en vivo con dos platos, o exportar `.stem.mp4` para Mixxx 2.6.
 
 ## Desarrollo
 
