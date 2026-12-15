@@ -1,0 +1,7 @@
+# Dependencias de DJ Betonera (Python 3.12)
+PySide6-Essentials>=6.8
+PySide6-Addons>=6.8          # QtMultimedia, para escuchar las pistas
+yt-dlp[default]>=2025.11.12  # incluye yt-dlp-ejs (necesario para YouTube desde 2025)
+audio-separator[cpu]>=0.30
+audioread>=3.0               # audio-separator lo usa pero no lo declara
+soundfile>=0.12

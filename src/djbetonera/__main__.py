@@ -1,0 +1,48 @@
+"""Punto de entrada: `python -m djbetonera` o el ejecutable DJBetonera.exe."""
+
+from __future__ import annotations
+
+import multiprocessing
+import sys
+
+
+def main() -> int:
+    multiprocessing.freeze_support()  # necesario para el .exe de Windows
+
+    # En el .exe sin consola no hay stdout/stderr: algunas librerías escriben ahí.
+    import os
+
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
+    if "--diagnostico" in sys.argv:
+        from .diagnostico import ejecutar
+
+        return ejecutar()
+
+    from PySide6.QtGui import QFont, QIcon
+    from PySide6.QtWidgets import QApplication
+
+    from . import NOMBRE_APP
+    from .ui.ventana import VentanaPrincipal
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(NOMBRE_APP)
+    app.setOrganizationName("DJBetonera")
+    fuente = QFont("Segoe UI" if sys.platform == "win32" else app.font().family())
+    app.setFont(fuente)
+    from .config import carpeta_recursos
+
+    icono = carpeta_recursos() / "recursos" / "icono.png"
+    if icono.is_file():
+        app.setWindowIcon(QIcon(str(icono)))
+
+    ventana = VentanaPrincipal()
+    ventana.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
