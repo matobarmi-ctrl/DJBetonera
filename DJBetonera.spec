@@ -3,7 +3,8 @@
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas, binaries, hiddenimports = [], [], []
-for paquete in ("audio_separator", "yt_dlp_ejs", "librosa", "onnxruntime", "diffq", "julius", "resampy"):
+for paquete in ("audio_separator", "yt_dlp_ejs", "librosa", "onnxruntime", "diffq", "julius", "resampy",
+                "torchvision", "onnx2torch"):
     d, b, h = collect_all(paquete)
     datas += d; binaries += b; hiddenimports += h
 hiddenimports += collect_submodules("yt_dlp")
