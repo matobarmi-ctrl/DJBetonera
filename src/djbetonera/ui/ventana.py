@@ -20,7 +20,7 @@ from ..config import Preferencias
 from .componentes import Reproductor, etiqueta
 from .estilos import hoja_estilo
 from .pestana_descargar import PestanaDescargar
-from .pestana_mezclar import PestanaMezclar
+from .editor.pestana_editor import PestanaEditor
 from .pestana_separar import PestanaSeparar
 
 DEDICATORIA = "Hecho con cariño para William 🎧"
@@ -41,24 +41,29 @@ AYUDA = """
 varios minutos según el computador.</li>
 <li>Escucha cada pista y ábrelas desde su carpeta en tu programa de mezcla.</li>
 </ol>
-<h3>3. Mezclar</h3>
+<h3>3. Editor de mezcla (como el multipista de Audition)</h3>
 <ol>
-<li>Agrega las canciones y ordénalas con <b>Subir</b> y <b>Bajar</b>. La app detecta solo el tempo
-y dónde empieza cada compás.</li>
-<li>Elige el <b>tempo base</b>: todas las canciones se ajustan a ese tempo sin cambiar el tono,
-así que ya no se desincronizan.</li>
-<li>Para cada canción elige cómo entra (fundido, filtro, eco o corte), un efecto y la versión
-(completa, sin voz, solo voz o solo ritmo, si la separaste antes).</li>
-<li>Si una canción queda a destiempo, marca su ritmo con la tecla <b>T</b>
-o corrige el pulso con los botones de medio pulso.</li>
-<li>Presiona <b>Crear mezcla</b>. Con la opción de Audition, cada canción se guarda como pista
-aparte ya sincronizada: en Audition basta con ponerlas todas al comienzo.</li>
+<li><b>Para empezar rápido:</b> en la Biblioteca elige varias canciones (con Ctrl) y presiona
+<b>Armar automáticamente</b>. Quedan encadenadas al mismo ritmo, con fundidos.</li>
+<li><b>Arrastra</b> canciones, pistas separadas o efectos desde la Biblioteca a cualquier pista.
+Todo se ajusta solo al <b>tempo base</b> y se pega al compás (el «imán»).</li>
+<li><b>Mueve</b> un clip arrastrándolo; <b>recórtalo</b> desde sus bordes; haz los
+<b>fundidos</b> con los cuadritos de las esquinas de arriba.</li>
+<li><b>Clic derecho</b> en un clip: efectos (eco, reverb, radio), versión (sin voz, solo voz…),
+dividir, duplicar, eliminar. <b>Doble clic</b>: todas sus propiedades.</li>
+<li><b>M</b> silencia una pista, <b>S</b> la deja sonando sola, y la barra ajusta su volumen.</li>
+<li>Escucha con la <b>barra espaciadora</b>; haz clic en la regla para mover el cabezal rojo.</li>
+<li>Cuando te guste, <b>Exportar mezcla</b> la guarda en MP3, FLAC o WAV. Tu trabajo se guarda
+solo, y con <b>Guardar</b> puedes tener varias mezclas.</li>
 </ol>
 <h3>Atajos de teclado</h3>
 <ul>
 <li><b>Ctrl + 1 / 2 / 3</b>: cambiar de pestaña</li>
-<li><b>T</b> (en Mezclar): marcar el ritmo de la canción elegida</li>
-<li><b>Ctrl + flecha arriba / abajo</b> (en Mezclar): mover la canción elegida</li>
+<li><b>Barra espaciadora</b>: escuchar o pausar · <b>Inicio</b>: volver al comienzo</li>
+<li><b>Flechas ← →</b>: mover el clip elegido (con Mayúscula, de a 4 compases) · <b>↑ ↓</b>: cambiarlo de pista</li>
+<li><b>S</b>: dividir en el cabezal · <b>Ctrl + D</b>: duplicar · <b>Supr</b>: eliminar</li>
+<li><b>Ctrl + Z / Ctrl + Y</b>: deshacer / rehacer · <b>Ctrl + rueda del mouse</b>: zoom</li>
+<li><b>Ctrl + S</b>: guardar la mezcla · <b>Ctrl + E</b>: exportarla</li>
 <li><b>Ctrl + más / Ctrl + menos</b>: agrandar o achicar la letra (<b>Ctrl + 0</b> la deja normal)</li>
 <li><b>Esc</b>: cancelar lo que se está haciendo</li>
 <li><b>F1</b>: esta ayuda</li>
@@ -74,19 +79,20 @@ class VentanaPrincipal(QMainWindow):
         super().__init__()
         self.prefs = prefs or Preferencias.cargar()
         self.setWindowTitle(NOMBRE_APP)
-        self.resize(980, 860)
+        self.resize(1360, 900)
         self.setMinimumSize(640, 560)
         self.reproductor = Reproductor(self)
 
         central = QWidget()
         lay = QVBoxLayout(central)
-        lay.setContentsMargins(20, 16, 20, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(16, 10, 16, 8)
+        lay.setSpacing(6)
 
         cabecera = QHBoxLayout()
         textos = QVBoxLayout()
         textos.addWidget(etiqueta(NOMBRE_APP, "titulo", envolver=False))
-        textos.addWidget(etiqueta("Descarga, separa y mezcla tus canciones al mismo ritmo.", "subtitulo"))
+        self.subtitulo = etiqueta("Descarga, separa y mezcla tus canciones al mismo ritmo.", "subtitulo")
+        textos.addWidget(self.subtitulo)
         cabecera.addLayout(textos, 1)
         self.btn_menos = QPushButton("A−")
         self.btn_menos.setAccessibleName("Achicar la letra")
@@ -99,6 +105,7 @@ class VentanaPrincipal(QMainWindow):
         self.btn_ayuda = QPushButton("? Ayuda")
         self.btn_ayuda.setToolTip("Cómo usar DJ Betonera (F1)")
         for b in (self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
+            b.setObjectName("botonCompacto")
             cabecera.addWidget(b)
         self.btn_menos.clicked.connect(lambda: self.cambiar_letra(-0.1))
         self.btn_mas.clicked.connect(lambda: self.cambiar_letra(+0.1))
@@ -112,9 +119,9 @@ class VentanaPrincipal(QMainWindow):
         self.pestana_separar = PestanaSeparar(self.prefs, self.reproductor)
         self.pestanas.addTab(self._con_scroll(self.pestana_descargar), "①  Descargar")
         self.pestanas.addTab(self._con_scroll(self.pestana_separar), "②  Separar pistas")
-        self.pestana_mezclar = PestanaMezclar(self.prefs, self.reproductor)
-        self.pestanas.addTab(self._con_scroll(self.pestana_mezclar), "③  Mezclar")
-        self.pestanas.currentChanged.connect(lambda _: self.reproductor.detener())
+        self.pestana_mezclar = PestanaEditor(self.prefs, self.reproductor)
+        self.pestanas.addTab(self.pestana_mezclar, "③  Editor de mezcla")
+        self.pestanas.currentChanged.connect(self._pestana_cambiada)
         lay.addWidget(self.pestanas, 1)
         lay.addWidget(etiqueta(f"{DEDICATORIA}   ·   versión {__version__}", "pie"))
         self.setCentralWidget(central)
@@ -149,10 +156,23 @@ class VentanaPrincipal(QMainWindow):
 
     def _agregar_a_mezcla(self, ruta: str) -> None:
         self.pestanas.setCurrentIndex(2)
-        self.pestana_mezclar.agregar([ruta])
+        self.pestana_mezclar.biblioteca.recargar()
+        self.pestana_mezclar.soltar([{"archivo": ruta, "tipo": "cancion"}],
+                                    self.pestana_mezclar.sesion.duracion_pulsos(),
+                                    self.pestana_mezclar.sesion.pistas[0].id)
+
+    def _pestana_cambiada(self, indice: int) -> None:
+        self.reproductor.detener()
+        self.subtitulo.setVisible(indice != 2)  # más espacio para la línea de tiempo
+        if indice != 2 and hasattr(self, "pestana_mezclar"):
+            self.pestana_mezclar.detener()
+        elif indice == 2:
+            self.pestana_mezclar.biblioteca.recargar()
 
     def aplicar_estilo(self) -> None:
         QApplication.instance().setStyleSheet(hoja_estilo(self.prefs.tema, self.prefs.escala_letra))
+        if hasattr(self, "pestana_mezclar"):
+            self.pestana_mezclar.aplicar_tema()
         self.btn_tema.setText("☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
         self.btn_tema.setAccessibleName(
             "Cambiar a fondo claro" if self.prefs.tema == "oscuro" else "Cambiar a fondo oscuro")
@@ -178,16 +198,16 @@ class VentanaPrincipal(QMainWindow):
         caja.exec()
 
     def closeEvent(self, evento):  # noqa: N802
-        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada() or self.pestana_mezclar.ocupada():
+        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada():
             r = QMessageBox.question(self, "¿Salir?",
                                      "Hay una tarea en curso. Si sales ahora se cancelará. ¿Salir igual?")
             if r != QMessageBox.Yes:
                 evento.ignore()
                 return
             self.pestana_separar.cancelar()
-            self.pestana_mezclar.cancelar()
             self.pestana_descargar.cancelar()
             if self.pestana_descargar.hilo is not None:
                 self.pestana_descargar.hilo.wait(5000)
         self.reproductor.detener()
+        self.pestana_mezclar.cerrar()
         evento.accept()

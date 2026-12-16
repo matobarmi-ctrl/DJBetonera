@@ -79,7 +79,7 @@ jobs:
       - name: Crear instalador
         shell: pwsh
         run: |
-          $env:DJB_VERSION = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.2.0-dev" }
+          $env:DJB_VERSION = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.3.0-dev" }
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador/DJBetonera.iss
 

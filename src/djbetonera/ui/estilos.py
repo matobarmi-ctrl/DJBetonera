@@ -67,7 +67,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
     visto = _flechas("#FFFFFF" if tema == "claro" else c["texto_acento"])["visto"]
     pt = TAMANO_BASE_PT * escala
     grande = pt * 1.25
-    titulo = pt * 1.9
+    titulo = pt * 1.6
     alto_boton = int(28 + 16 * escala)
     return f"""
     QWidget {{
@@ -93,6 +93,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
     }}
     QTabBar::tab:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
     QTabBar::tab:focus {{ border: 3px solid {c['foco']}; }}
+    QTabWidget#pestanasLaterales QTabBar::tab {{ padding: 6px 16px; font-size: {pt:.1f}pt; }}
 
     QLineEdit, QComboBox, QListWidget, QSpinBox, QDoubleSpinBox {{
         background: {c['superficie']}; color: {c['texto']};
@@ -179,6 +180,28 @@ def hoja_estilo(tema: str, escala: float) -> str:
     }}
     QFrame#zonaArrastre[activa="true"] {{ border-color: {c['marca']}; }}
 
+    QLabel#reloj {{ color: {c['marca']}; background: {c['superficie']};
+                    border: 2px solid {c['borde']}; border-radius: 8px; padding: 6px 12px; }}
+    QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.7)}px; padding: 4px 10px; }}
+    QPushButton#botonPista {{ min-height: 0px; padding: 2px 4px; font-size: {pt * 0.85:.1f}pt; }}
+    QPushButton#botonPista:checked {{ background: {c['marca']}; color: {c['fondo']}; border-color: {c['marca']}; }}
+    QFrame#cabeceraPista {{ background: {c['superficie']}; }}
+    QFrame#cabeceraPista QLineEdit {{ min-height: 0px; padding: 2px 6px; font-size: {pt * 0.9:.1f}pt; }}
+    QTreeWidget {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']};
+                   border-radius: 8px; padding: 4px; }}
+    QTreeWidget::item {{ padding: 4px 2px; }}
+    QTreeWidget::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
+    QTreeWidget:focus {{ border: 3px solid {c['foco']}; }}
+    QSlider::groove:horizontal {{ height: 6px; background: {c['borde']}; border-radius: 3px; }}
+    QSlider::handle:horizontal {{ background: {c['marca']}; width: 16px; margin: -6px 0; border-radius: 8px; }}
+    QSlider:focus {{ border: 2px solid {c['foco']}; border-radius: 4px; }}
+    QSplitter::handle {{ background: {c['borde']}; }}
+    QSplitter::handle:horizontal {{ width: 4px; }}
+    QSplitter::handle:vertical {{ height: 4px; }}
+    QMenu {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']}; padding: 4px; }}
+    QMenu::item {{ padding: 8px 26px; }}
+    QMenu::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
+    QGraphicsView {{ border: 2px solid {c['borde']}; }}
     QToolTip {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']};
                 padding: 6px; }}
     QScrollBar:vertical {{ width: {int(14 * escala)}px; background: {c['fondo']}; }}

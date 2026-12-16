@@ -4,15 +4,16 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas, binaries, hiddenimports = [], [], []
 for paquete in ("audio_separator", "yt_dlp_ejs", "librosa", "onnxruntime", "diffq", "julius", "resampy",
-                "torchvision", "onnx2torch", "pedalboard"):
+                "torchvision", "onnx2torch", "pedalboard", "sounddevice"):
     d, b, h = collect_all(paquete)
     datas += d; binaries += b; hiddenimports += h
 hiddenimports += collect_submodules("yt_dlp")
 hiddenimports += ["djbetonera.separador", "djbetonera.diagnostico", "djbetonera.mezclador",
-                  "djbetonera.analisis", "djbetonera.tareas", "PySide6.QtMultimedia"]
+                  "djbetonera.analisis", "djbetonera.tareas", "djbetonera.editor.motor",
+                  "PySide6.QtMultimedia", "_sounddevice_data"]
 
 # Binarios y modelos incluidos (los descarga el flujo de compilación)
-datas += [("bin", "bin"), ("modelos", "modelos"), ("recursos", "recursos")]
+datas += [("bin", "bin"), ("modelos", "modelos"), ("recursos", "recursos"), ("efectos", "efectos")]
 
 a = Analysis(
     ["scripts/DJBetonera.py"],

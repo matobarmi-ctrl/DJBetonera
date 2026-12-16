@@ -1,0 +1,940 @@
+"""Pestaña ③: editor multipista para armar megamixes."""
+
+from __future__ import annotations
+
+import queue
+import time
+import traceback
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QComboBox,
+    QScrollArea,
+    QTabWidget,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ... import analisis, config, separador
+from ... import mezclador as mz
+from ...audio import SR
+from ...config import Preferencias
+from ...editor import armado
+from ...editor.motor import Motor, exportar, limpiar_cache
+from ...editor.reproduccion import Reproduccion
+from ...editor.sesion import EXTENSION, Clip, Sesion
+from ..componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from ..estilos import TEMAS
+from .biblioteca import Biblioteca
+from .linea_tiempo import ALTO_REGLA, Cabeceras, Regla, VistaPistas, formato_tiempo
+
+IMANES = [("Imán: compás", 4.0), ("Imán: pulso", 1.0), ("Imán: ½ pulso", 0.5), ("Sin imán", 0.0)]
+
+
+def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
+    """Las pistas separadas usan el ritmo de su canción original (son idénticas en tiempo)."""
+    ruta = Path(archivo)
+    sep = Path(prefs.carpeta_separadas)
+    try:
+        dentro = sep in ruta.parents
+    except (OSError, ValueError):
+        dentro = False
+    if dentro:
+        nombre = ruta.parent.name
+        base = Path(prefs.carpeta_descargas)
+        if base.is_dir():
+            for p in base.rglob("*"):
+                if p.suffix.lower() in separador.EXTENSIONES_AUDIO and separador.nombre_seguro(p.stem) == nombre:
+                    return analisis.analizar(p)
+    return analisis.analizar(ruta)
+
+
+class Trabajador(QThread):
+    """Hilo de fondo: prepara audio, analiza ritmo y exporta, sin congelar la interfaz."""
+    hecho = Signal(str, object)
+
+    def __init__(self):
+        super().__init__()
+        self.cola: queue.Queue = queue.Queue()
+
+    def encargar(self, tipo: str, funcion, *args) -> None:
+        self.cola.put((tipo, funcion, args))
+
+    def run(self) -> None:
+        while True:
+            tarea = self.cola.get()
+            if tarea is None:
+                return
+            tipo, funcion, args = tarea
+            try:
+                self.hecho.emit(tipo, ("ok", funcion(*args)))
+            except Exception as e:  # noqa: BLE001
+                self.hecho.emit(tipo, ("error", (e, traceback.format_exc())))
+
+    def terminar(self) -> None:
+        self.cola.put(None)
+        self.wait(3000)
+
+
+class PestanaEditor(QWidget):
+    def __init__(self, prefs: Preferencias, reproductor: Reproductor):
+        super().__init__()
+        self.prefs = prefs
+        self.reproductor = reproductor
+        self.motor = Motor()
+        self.reproduccion = Reproduccion()
+        self.colores = self._colores()
+        self.historial: list[str] = []
+        self.rehacer_pila: list[str] = []
+        self.cabezal_pulsos = 0.0
+        self.pendientes: set[int] = set()
+        self.ruta_sesion: Path | None = None
+        self.sesion = self._cargar_autoguardado()
+        self.sesion.carpeta_separadas = prefs.carpeta_separadas
+        self.trabajador = Trabajador()
+        self.trabajador.hecho.connect(self._trabajo_hecho)
+        self.trabajador.start()
+        self.temporizador = QTimer(self)
+        self.temporizador.setInterval(33)
+        self.temporizador.timeout.connect(self._tic)
+        self._construir()
+        self.recargar_todo()
+
+    # =============================================================== UI
+    def _colores(self) -> dict:
+        tema = TEMAS.get(self.prefs.tema, TEMAS["oscuro"])
+        return {**tema, "oscuro": self.prefs.tema != "claro"}
+
+    def _construir(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 8)
+        lay.setSpacing(8)
+
+        # --- fila 1: transporte
+        t = QHBoxLayout()
+        self.btn_inicio = QPushButton("⏮")
+        self.btn_inicio.setToolTip("Ir al comienzo (Inicio)")
+        self.btn_inicio.setAccessibleName("Ir al comienzo")
+        self.btn_play = QPushButton("▶ Escuchar")
+        self.btn_play.setObjectName("principal")
+        self.btn_play.setToolTip("Reproducir o pausar (barra espaciadora)")
+        self.btn_stop = QPushButton("■ Detener")
+        self.btn_stop.setToolTip("Detener y volver a donde empezaste")
+        self.lbl_tiempo = QLabel("0:00.0")
+        self.lbl_tiempo.setObjectName("reloj")
+        self.lbl_tiempo.setAccessibleName("Posición del cabezal: minutos, segundos, compás y pulso")
+        self.lbl_tiempo.setToolTip("Minutos:segundos · compás.pulso")
+        for b in (self.btn_inicio, self.btn_play, self.btn_stop):
+            t.addWidget(b)
+        t.addWidget(self.lbl_tiempo)
+        t.addStretch(1)
+        t.addWidget(etiqueta("Tempo base:", envolver=False))
+        self.spin_bpm = QDoubleSpinBox()
+        self.spin_bpm.setRange(60, 200)
+        self.spin_bpm.setDecimals(1)
+        self.spin_bpm.setSuffix(" BPM")
+        self.spin_bpm.setKeyboardTracking(False)
+        self.spin_bpm.setAccessibleName("Tempo base de la mezcla")
+        self.spin_bpm.setToolTip("Todas las canciones se ajustan a este tempo, sin cambiar el tono")
+        t.addWidget(self.spin_bpm)
+        self.combo_iman = QComboBox()
+        for texto, valor in IMANES:
+            self.combo_iman.addItem(texto, valor)
+        self.combo_iman.setToolTip("Imán: a qué se pegan los clips al moverlos")
+        self.combo_iman.setAccessibleName("Imán de la cuadrícula")
+        t.addWidget(self.combo_iman)
+        self.btn_zoom_menos = QPushButton("−")
+        self.btn_zoom_menos.setToolTip("Alejar (Ctrl + rueda del mouse)")
+        self.btn_zoom_menos.setAccessibleName("Alejar")
+        self.btn_zoom_mas = QPushButton("+")
+        self.btn_zoom_mas.setToolTip("Acercar (Ctrl + rueda del mouse)")
+        self.btn_zoom_mas.setAccessibleName("Acercar")
+        self.btn_ver_todo = QPushButton("Ver todo")
+        self.btn_ver_todo.setToolTip("Ajustar el zoom para ver toda la mezcla")
+        t.addWidget(self.btn_zoom_menos)
+        t.addWidget(self.btn_zoom_mas)
+        t.addWidget(self.btn_ver_todo)
+        for b in (self.btn_inicio, self.btn_stop, self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo):
+            b.setObjectName("botonCompacto")
+        lay.addLayout(t)
+
+        # --- fila 2: acciones
+        a = QHBoxLayout()
+        self.btn_armar = QPushButton("🪄 Armar automáticamente…")
+        self.btn_armar.setToolTip("Encadena las canciones elegidas en la biblioteca, ya al ritmo")
+        self.btn_pista = QPushButton("＋ Pista")
+        self.btn_deshacer = QPushButton("↶ Deshacer")
+        self.btn_deshacer.setToolTip("Ctrl + Z")
+        self.btn_rehacer = QPushButton("↷ Rehacer")
+        self.btn_rehacer.setToolTip("Ctrl + Y")
+        self.btn_nueva = QPushButton("Nueva")
+        self.btn_abrir = QPushButton("Abrir…")
+        self.btn_guardar = QPushButton("Guardar…")
+        self.btn_exportar = QPushButton("💾 Exportar mezcla…")
+        self.btn_exportar.setObjectName("principal")
+        for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_nueva,
+                  self.btn_abrir, self.btn_guardar):
+            b.setObjectName("botonCompacto")
+            a.addWidget(b)
+        a.addStretch(1)
+        a.addWidget(self.btn_exportar)
+        lay.addLayout(a)
+
+        # --- centro: biblioteca | línea de tiempo + propiedades
+        self.biblioteca = Biblioteca(self.prefs, self.reproductor)
+        self.vista = VistaPistas(self)
+        self.regla = Regla(self, self.vista)
+        self.cabeceras = Cabeceras(self, self.vista)
+        tl = QWidget()
+        g = QGridLayout(tl)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setSpacing(0)
+        esquina = QWidget()
+        esquina.setFixedSize(250, ALTO_REGLA)
+        g.addWidget(esquina, 0, 0)
+        g.addWidget(self.regla, 0, 1)
+        g.addWidget(self.cabeceras, 1, 0)
+        g.addWidget(self.vista, 1, 1)
+        self.propiedades = self._panel_propiedades()
+        izquierda = QTabWidget()
+        izquierda.setObjectName("pestanasLaterales")
+        izquierda.addTab(self.biblioteca, "Biblioteca")
+        izquierda.addTab(self._con_scroll(self.propiedades), "Clip")
+        izquierda.setTabToolTip(1, "Propiedades del clip elegido (doble clic en un clip)")
+        self.lateral = izquierda
+        centro = QSplitter(Qt.Horizontal)
+        centro.addWidget(izquierda)
+        centro.addWidget(tl)
+        centro.setStretchFactor(0, 0)
+        centro.setStretchFactor(1, 1)
+        centro.setSizes([310, 1000])
+        lay.addWidget(centro, 1)
+
+        # --- estado
+        e = QHBoxLayout()
+        self.lbl_estado = etiqueta("", "detalle")
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setMaximumWidth(260)
+        self.barra.setVisible(False)
+        e.addWidget(self.lbl_estado, 1)
+        e.addWidget(self.barra)
+        lay.addLayout(e)
+
+        # --- conexiones
+        self.btn_inicio.clicked.connect(lambda: self.buscar(0.0))
+        self.btn_play.clicked.connect(self.alternar_reproduccion)
+        self.btn_stop.clicked.connect(self.detener)
+        self.spin_bpm.valueChanged.connect(self._bpm_cambiado)
+        self.combo_iman.currentIndexChanged.connect(self._iman_cambiado)
+        self.btn_zoom_menos.clicked.connect(lambda: self.vista.zoom(0.75))
+        self.btn_zoom_mas.clicked.connect(lambda: self.vista.zoom(1.33))
+        self.btn_ver_todo.clicked.connect(self.ver_todo)
+        self.btn_armar.clicked.connect(self.armar_automaticamente)
+        self.btn_pista.clicked.connect(lambda: (self.guardar_historial(), self.agregar_pista()))
+        self.btn_deshacer.clicked.connect(self.deshacer)
+        self.btn_rehacer.clicked.connect(self.rehacer)
+        self.btn_nueva.clicked.connect(self.nueva_sesion)
+        self.btn_abrir.clicked.connect(self.abrir_sesion)
+        self.btn_guardar.clicked.connect(self.guardar_sesion)
+        self.btn_exportar.clicked.connect(self.exportar_mezcla)
+        self.vista.seleccion.connect(self._seleccion)
+        self.vista.soltado.connect(self.soltar)
+        self.vista.buscar.connect(self.buscar)
+        self.biblioteca.agregar.connect(self._agregar_desde_biblioteca)
+
+        ctx = Qt.WidgetWithChildrenShortcut
+        QShortcut(QKeySequence("Space"), self, context=ctx, activated=self.alternar_reproduccion)
+        QShortcut(QKeySequence("Home"), self, context=ctx, activated=lambda: self.buscar(0.0))
+        QShortcut(QKeySequence("Ctrl+Z"), self, context=ctx, activated=self.deshacer)
+        QShortcut(QKeySequence("Ctrl+Y"), self, context=ctx, activated=self.rehacer)
+        QShortcut(QKeySequence("Ctrl+Shift+Z"), self, context=ctx, activated=self.rehacer)
+        QShortcut(QKeySequence("Ctrl+D"), self, context=ctx, activated=self.duplicar_clip)
+        QShortcut(QKeySequence("S"), self.vista, context=ctx, activated=self.dividir_clip)
+        QShortcut(QKeySequence("Ctrl+S"), self, context=ctx, activated=self.guardar_sesion)
+        QShortcut(QKeySequence("Ctrl+E"), self, context=ctx, activated=self.exportar_mezcla)
+
+    @staticmethod
+    def _con_scroll(w: QWidget) -> QScrollArea:
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.NoFrame)
+        area.setWidget(w)
+        return area
+
+    def _panel_propiedades(self) -> QWidget:
+        g = QWidget()
+        g.setAccessibleName("Propiedades del clip elegido")
+        form = QFormLayout(g)
+        form.setContentsMargins(8, 4, 8, 6)
+        form.setVerticalSpacing(5)
+        form.setHorizontalSpacing(8)
+        self.lbl_clip = etiqueta("Elige un clip en la línea de tiempo.", "detalle")
+        form.addRow(self.lbl_clip)
+
+        def spin(minimo, maximo, paso, sufijo, decimales=2, nombre=""):
+            w = QDoubleSpinBox()
+            w.setRange(minimo, maximo)
+            w.setSingleStep(paso)
+            w.setDecimals(decimales)
+            w.setSuffix(sufijo)
+            w.setKeyboardTracking(False)
+            w.setAccessibleName(nombre)
+            return w
+
+        self.p_compas = spin(1, 9999, 0.25, "", 2, "Compás donde empieza el clip")
+        self.p_compas.setToolTip("Compás donde empieza (1.50 = a mitad del compás 1)")
+        self.p_duracion = spin(0.25, 9999, 1, " compases", 2, "Duración en compases")
+        self.p_fi = spin(0, 64, 1, " pulsos", 1, "Fundido de entrada en pulsos")
+        self.p_fo = spin(0, 64, 1, " pulsos", 1, "Fundido de salida en pulsos")
+        self.p_vol = spin(-30, 12, 1, " dB", 1, "Volumen del clip")
+        self.p_efecto = QComboBox()
+        self.p_efecto.setAccessibleName("Efecto del clip")
+        for clave, texto in mz.EFECTOS.items():
+            self.p_efecto.addItem(texto, clave)
+        self.p_version = QComboBox()
+        self.p_version.setAccessibleName("Versión de la canción")
+        for texto, w in [("Compás", self.p_compas), ("Dura", self.p_duracion), ("Entrada", self.p_fi),
+                         ("Salida", self.p_fo), ("Volumen", self.p_vol), ("Efecto", self.p_efecto),
+                         ("Versión", self.p_version)]:
+            form.addRow(texto + ":", w)
+        self.p_fi.setToolTip("Fundido de entrada, en pulsos")
+        self.p_fo.setToolTip("Fundido de salida, en pulsos")
+        self.p_dividir = QPushButton("✂ Dividir")
+        self.p_dividir.setToolTip("Corta el clip en el cabezal, la línea roja (tecla S)")
+        self.p_duplicar = QPushButton("⧉ Duplicar")
+        self.p_duplicar.setToolTip("Ctrl + D")
+        self.p_eliminar = QPushButton("🗑")
+        self.p_eliminar.setToolTip("Eliminar el clip (tecla Supr)")
+        self.p_eliminar.setAccessibleName("Eliminar el clip")
+        botones = QHBoxLayout()
+        for b in (self.p_dividir, self.p_duplicar, self.p_eliminar):
+            b.setObjectName("botonCompacto")
+            botones.addWidget(b)
+        form.addRow(botones)
+        self.p_compas.valueChanged.connect(lambda v: self._prop("inicio", (v - 1) * 4))
+        self.p_duracion.valueChanged.connect(lambda v: self._prop("duracion_compases", v))
+        self.p_fi.valueChanged.connect(lambda v: self._prop("fundido_entrada", self.sesion.segundos(v)))
+        self.p_fo.valueChanged.connect(lambda v: self._prop("fundido_salida", self.sesion.segundos(v)))
+        self.p_vol.valueChanged.connect(lambda v: self._prop("ganancia_db", v))
+        self.p_efecto.currentIndexChanged.connect(lambda _: self._prop("efecto", self.p_efecto.currentData()))
+        self.p_version.currentIndexChanged.connect(
+            lambda _: self.p_version.currentData() and self._prop("version", self.p_version.currentData()))
+        self.p_dividir.clicked.connect(self.dividir_clip)
+        self.p_duplicar.clicked.connect(self.duplicar_clip)
+        self.p_eliminar.clicked.connect(self.eliminar_clip)
+        self._cargando = False
+        return g
+
+    # ========================================================== sesión
+    def _ruta_auto(self) -> Path:
+        return config.carpeta_datos_app() / f"sesion_actual{EXTENSION}"
+
+    def _cargar_autoguardado(self) -> Sesion:
+        try:
+            s = Sesion.abrir(self._ruta_auto())
+            if s.pistas:
+                return s
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        return Sesion.nueva(4, 120.0)
+
+    def autoguardar(self) -> None:
+        try:
+            self.sesion.guardar(self._ruta_auto())
+        except OSError:
+            pass
+
+    def guardar_historial(self) -> None:
+        self.historial.append(self.sesion.a_json())
+        self.historial = self.historial[-80:]
+        self.rehacer_pila.clear()
+        self._actualizar_botones()
+
+    def _restaurar(self, texto: str) -> None:
+        self.sesion = Sesion.desde_json(texto)
+        self.sesion.carpeta_separadas = self.prefs.carpeta_separadas
+        self.recargar_todo()
+
+    def deshacer(self) -> None:
+        if self.historial:
+            self.rehacer_pila.append(self.sesion.a_json())
+            self._restaurar(self.historial.pop())
+            poner_estado(self.lbl_estado, "Deshecho.")
+
+    def rehacer(self) -> None:
+        if self.rehacer_pila:
+            self.historial.append(self.sesion.a_json())
+            self._restaurar(self.rehacer_pila.pop())
+            poner_estado(self.lbl_estado, "Rehecho.")
+
+    def recargar_todo(self) -> None:
+        self.spin_bpm.blockSignals(True)
+        self.spin_bpm.setValue(self.sesion.bpm)
+        self.spin_bpm.blockSignals(False)
+        self.cabeceras.reconstruir()
+        self.vista.reconstruir()
+        self.preparar_todo()
+        self._actualizar_reproduccion()
+        self._seleccion(self.vista.seleccionado())
+        self._actualizar_botones()
+        self._actualizar_reloj()
+        self.autoguardar()
+
+    def sesion_editada(self, rehacer_audio: bool = True) -> None:
+        """Llamar después de cualquier cambio (el historial se guarda ANTES del cambio)."""
+        self.vista.reconstruir()
+        if rehacer_audio:
+            self.preparar_todo()
+        self._actualizar_reproduccion()
+        self._seleccion(self.vista.seleccionado())
+        self._actualizar_botones()
+        self.autoguardar()
+
+    def al_mover_clip(self, clip_id: int) -> None:
+        self.vista.ajustar_escena()
+        self._actualizar_reproduccion()
+        if self.vista.seleccionado() == clip_id:
+            self._seleccion(clip_id)
+
+    # ====================================================== preparación
+    def preparar_todo(self) -> None:
+        for c in self.sesion.clips:
+            listo = self.motor.lista(c, self.sesion.bpm)
+            fx_listo = c.efecto == "ninguno" or self.motor.procesado(c, self.sesion.bpm) is not None
+            if (not listo or not fx_listo) and c.id not in self.pendientes:
+                self.pendientes.add(c.id)
+                self.trabajador.encargar("preparado", self._preparar_uno, replace(c), self.sesion.bpm)
+        self._mostrar_pendientes()
+
+    def _preparar_uno(self, c: Clip, bpm: float) -> int:
+        self.motor.preparar(c, bpm, self.prefs.carpeta_separadas)
+        self.motor.preparar_efecto(c, bpm)
+        return c.id
+
+    def _mostrar_pendientes(self) -> None:
+        if self.pendientes:
+            poner_estado(self.lbl_estado, f"Preparando {len(self.pendientes)} clip(s) al tempo base… "
+                                          "Puedes seguir trabajando.")
+        elif self.lbl_estado.text().startswith("Preparando"):
+            poner_estado(self.lbl_estado, "✔ Todo listo para escuchar.", "exito")
+
+    def _trabajo_hecho(self, tipo: str, resultado) -> None:
+        estado, dato = resultado
+        if tipo == "preparado":
+            if estado == "ok":
+                self.pendientes.discard(dato)
+                self.vista.refrescar_clip(dato)
+                c = self.sesion.clip(dato)
+                if c is not None:
+                    largo = self.motor.duracion_fuente(c, self.sesion.bpm)
+                    if largo is not None and c.desde + c.duracion > largo + 0.01:
+                        c.duracion = max(0.1, largo - c.desde)
+                        self.vista.refrescar_clip(dato)
+            else:
+                self.pendientes.clear()
+                poner_estado(self.lbl_estado, f"✖ No se pudo preparar un clip: {dato[0]}", "error")
+            self._actualizar_reproduccion()
+            self._mostrar_pendientes()
+        elif tipo == "analizado":
+            self._recibir_analisis(estado, dato)
+        elif tipo == "armado":
+            self._recibir_armado(estado, dato)
+        elif tipo == "exportado":
+            self.barra.setVisible(False)
+            if estado == "ok":
+                poner_estado(self.lbl_estado, f"✔ Mezcla exportada: {Path(dato).name}", "exito")
+                r = QMessageBox.question(self, "Mezcla lista", f"Se guardó «{Path(dato).name}».\n\n"
+                                         "¿Abrir la carpeta?")
+                if r == QMessageBox.Yes:
+                    abrir_en_explorador(Path(dato))
+            else:
+                poner_estado(self.lbl_estado, f"✖ No se pudo exportar: {dato[0]}", "error")
+        elif tipo == "progreso":
+            pass
+
+    # ===================================================== agregar audio
+    def agregar_pista(self) -> None:
+        self.sesion.agregar_pista()
+        self.cabeceras.reconstruir()
+        self.sesion_editada(rehacer_audio=False)
+
+    def _agregar_desde_biblioteca(self, datos: list[dict]) -> None:
+        cid = self.vista.seleccionado()
+        c = self.sesion.clip(cid) if cid else None
+        pista = c.pista if c else self.sesion.pistas[0].id if self.sesion.pistas else None
+        if pista is None:
+            self.agregar_pista()
+            pista = self.sesion.pistas[0].id
+        self.soltar(datos, self.cabezal_pulsos, pista)
+
+    def soltar(self, datos: list[dict], pulso: float, pista_id: int) -> None:
+        poner_estado(self.lbl_estado, "Detectando el ritmo…")
+        self.trabajador.encargar("analizado", self._analizar_para_soltar, datos, pulso, pista_id)
+
+    def _analizar_para_soltar(self, datos, pulso, pista_id):
+        resultados = []
+        for d in datos:
+            if d["tipo"] == "cancion":
+                try:
+                    a = analisis_para(d["archivo"], self.prefs)
+                    resultados.append((d, a, None))
+                except (OSError, ValueError) as e:
+                    resultados.append((d, None, str(e)))
+            else:
+                resultados.append((d, None, None))
+        return resultados, pulso, pista_id
+
+    def _recibir_analisis(self, estado, dato) -> None:
+        if estado != "ok":
+            poner_estado(self.lbl_estado, f"✖ {dato[0]}", "error")
+            return
+        resultados, pulso, pista_id = dato
+        self.guardar_historial()
+        nuevos = []
+        for d, a, error in resultados:
+            if error:
+                poner_estado(self.lbl_estado, f"✖ {Path(d['archivo']).name}: {error}", "error")
+                continue
+            if d["tipo"] == "cancion" and a is not None:
+                dur = (a.duracion - a.primer_compas) * a.bpm / self.sesion.bpm
+                c = Clip(self.sesion.nuevo_id(), pista_id, d["archivo"], "cancion", pulso, max(1.0, dur),
+                         bpm_fuente=a.bpm, primer_compas=a.primer_compas)
+            else:
+                try:
+                    import soundfile as sf
+
+                    dur = sf.info(d["archivo"]).duration
+                except Exception:  # noqa: BLE001
+                    dur = 4.0
+                c = Clip(self.sesion.nuevo_id(), pista_id, d["archivo"], "efecto", pulso, dur)
+            self.sesion.clips.append(c)
+            nuevos.append(c)
+            pulso = c.fin_pulsos(self.sesion.bpm)  # varios a la vez: uno detrás de otro
+        if nuevos:
+            self.sesion_editada()
+            self.vista.seleccionar(nuevos[-1].id)
+            poner_estado(self.lbl_estado, f"✔ Agregado: {', '.join(c.nombre for c in nuevos)}", "exito")
+
+    # ========================================================== armado
+    def armar_automaticamente(self) -> None:
+        canciones = self.biblioteca.seleccion_canciones()
+        if not canciones:
+            QMessageBox.information(self, "Armar automáticamente",
+                                    "Primero elige las canciones en la Biblioteca (a la izquierda).\n\n"
+                                    "Mantén apretada la tecla Ctrl para elegir varias.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Armar automáticamente")
+        form = QFormLayout(dlg)
+        form.addRow(etiqueta(f"Se encadenarán {len(canciones)} canciones, en el orden de la biblioteca, "
+                             "a partir del final de lo que ya hay.", "detalle"))
+        minutos = QDoubleSpinBox()
+        minutos.setRange(0, 10)
+        minutos.setSingleStep(0.25)
+        minutos.setValue(1.5)
+        minutos.setSpecialValueText("canción completa")
+        minutos.setSuffix(" min")
+        form.addRow("Minutos de cada canción:", minutos)
+        solape = QComboBox()
+        for n in (4, 8, 16):
+            solape.addItem(f"{n} compases", n)
+        solape.setCurrentIndex(1)
+        form.addRow("Fundido cruzado:", solape)
+        saltar = QSpinBox()
+        saltar.setRange(0, 64)
+        saltar.setValue(8)
+        saltar.setSuffix(" compases")
+        form.addRow("Saltar la introducción:", saltar)
+        botones = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        botones.button(QDialogButtonBox.Ok).setText("Armar")
+        botones.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        botones.accepted.connect(dlg.accept)
+        botones.rejected.connect(dlg.reject)
+        form.addRow(botones)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        opciones = {"minutos_por_cancion": minutos.value() or None, "compases_solape": solape.currentData(),
+                    "saltar_compases": saltar.value()}
+        poner_estado(self.lbl_estado, f"Detectando el ritmo de {len(canciones)} canciones…")
+        self.trabajador.encargar("armado", self._analizar_varias, canciones, opciones)
+
+    def _analizar_varias(self, archivos, opciones):
+        resultado = []
+        for a in archivos:
+            try:
+                resultado.append((a, analisis_para(a, self.prefs)))
+            except (OSError, ValueError):
+                pass
+        return resultado, opciones
+
+    def _recibir_armado(self, estado, dato) -> None:
+        if estado != "ok":
+            poner_estado(self.lbl_estado, f"✖ {dato[0]}", "error")
+            return
+        canciones, opciones = dato
+        if not canciones:
+            poner_estado(self.lbl_estado, "✖ No se pudo leer ninguna canción.", "error")
+            return
+        self.guardar_historial()
+        if not self.sesion.clips:  # mezcla nueva: tempo sugerido = el del medio
+            bpms = sorted(a.bpm for _, a in canciones)
+            self.sesion.bpm = round(bpms[len(bpms) // 2], 1)
+        clips = armado.armar(self.sesion, canciones, **opciones)
+        self.recargar_todo()
+        self.ver_todo()
+        minutos = self.sesion.duracion_segundos() / 60
+        poner_estado(self.lbl_estado, f"✔ {len(clips)} canciones encadenadas a {self.sesion.bpm:g} BPM "
+                                      f"(≈ {minutos:.1f} min). Ahora ajústalas a tu gusto.", "exito")
+
+    # ================================================== edición de clips
+    def _seleccion(self, clip_id) -> None:
+        c = self.sesion.clip(clip_id) if clip_id else None
+        self._cargando = True
+        try:
+            activo = c is not None
+            for w in (self.p_compas, self.p_duracion, self.p_fi, self.p_fo, self.p_vol, self.p_efecto,
+                      self.p_version, self.p_dividir, self.p_duplicar, self.p_eliminar):
+                w.setEnabled(activo)
+            if not activo:
+                self.lbl_clip.setText("Elige un clip en la línea de tiempo (o arrastra algo desde la Biblioteca).")
+                return
+            s = self.sesion
+            tipo = "Canción" if c.tipo == "cancion" else "Efecto"
+            pista = s.pista(c.pista)
+            extra = f" · tempo original {c.bpm_fuente:.1f} BPM" if c.bpm_fuente else ""
+            self.lbl_clip.setText(f"<b>{c.nombre}</b> — {tipo} en «{pista.nombre if pista else '?'}»{extra}")
+            self.p_compas.setValue(c.inicio / 4 + 1)
+            self.p_duracion.setValue(s.pulsos(c.duracion) / 4)
+            self.p_fi.setValue(s.pulsos(c.fundido_entrada))
+            self.p_fo.setValue(s.pulsos(c.fundido_salida))
+            self.p_vol.setValue(c.ganancia_db)
+            self.p_efecto.setCurrentIndex(max(0, self.p_efecto.findData(c.efecto)))
+            self.p_version.clear()
+            if c.tipo == "cancion":
+                for v in self.versiones_de(c):
+                    self.p_version.addItem(mz.VERSIONES[v], v)
+                self.p_version.setCurrentIndex(max(0, self.p_version.findData(c.version)))
+            self.p_version.setEnabled(c.tipo == "cancion" and self.p_version.count() > 1)
+        finally:
+            self._cargando = False
+
+    def versiones_de(self, c: Clip) -> list[str]:
+        if c.tipo != "cancion" or Path(self.prefs.carpeta_separadas) in Path(c.archivo).parents:
+            return ["completa"]
+        return mz.versiones_disponibles(c.archivo, self.prefs.carpeta_separadas)
+
+    def _prop(self, campo: str, valor) -> None:
+        if self._cargando:
+            return
+        cid = self.vista.seleccionado()
+        if cid is not None:
+            self.cambiar_propiedad(cid, campo, valor)
+
+    def cambiar_propiedad(self, clip_id: int, campo: str, valor) -> None:
+        c = self.sesion.clip(clip_id)
+        if c is None:
+            return
+        self.guardar_historial()
+        s = self.sesion
+        if campo == "duracion_compases":
+            dur = s.segundos(valor * 4)
+            largo = self.motor.duracion_fuente(c, s.bpm)
+            c.duracion = min(dur, largo - c.desde) if largo else dur
+        elif campo == "inicio":
+            c.inicio = max(0.0, valor)
+        elif campo in ("fundido_entrada", "fundido_salida"):
+            otro = c.fundido_salida if campo == "fundido_entrada" else c.fundido_entrada
+            setattr(c, campo, max(0.0, min(valor, c.duracion - otro)))
+        else:
+            setattr(c, campo, valor)
+        self.sesion_editada(rehacer_audio=campo in ("efecto", "version", "duracion_compases"))
+        self.vista.seleccionar(clip_id)
+
+    def quitar_fundidos(self, clip_id: int) -> None:
+        self.cambiar_propiedad(clip_id, "fundido_entrada", 0.0)
+        self.cambiar_propiedad(clip_id, "fundido_salida", 0.0)
+
+    def mover_clip(self, clip_id: int, pulsos: float) -> None:
+        c = self.sesion.clip(clip_id)
+        if c:
+            self.guardar_historial()
+            c.inicio = max(0.0, c.inicio + pulsos)
+            self.sesion_editada(rehacer_audio=False)
+            self.vista.seleccionar(clip_id)
+
+    def cambiar_pista_clip(self, clip_id: int, delta: int) -> None:
+        c = self.sesion.clip(clip_id)
+        if c is None:
+            return
+        i = self.sesion.indice_pista(c.pista) + delta
+        if 0 <= i < len(self.sesion.pistas):
+            self.guardar_historial()
+            c.pista = self.sesion.pistas[i].id
+            self.sesion_editada(rehacer_audio=False)
+            self.vista.seleccionar(clip_id)
+
+    def dividir_clip(self) -> None:
+        cid = self.vista.seleccionado()
+        if cid is None:
+            return
+        self.guardar_historial()
+        nuevo = self.sesion.dividir(cid, self.cabezal_pulsos)
+        if nuevo is None:
+            self.historial.pop()
+            poner_estado(self.lbl_estado, "Pon el cabezal (línea roja) dentro del clip para dividirlo.")
+            return
+        self.sesion_editada()
+        self.vista.seleccionar(nuevo.id)
+
+    def duplicar_clip(self) -> None:
+        cid = self.vista.seleccionado()
+        if cid is None:
+            return
+        self.guardar_historial()
+        nuevo = self.sesion.duplicar(cid)
+        self.sesion_editada()
+        if nuevo:
+            self.vista.seleccionar(nuevo.id)
+
+    def eliminar_clip(self) -> None:
+        cid = self.vista.seleccionado()
+        if cid is None:
+            return
+        self.guardar_historial()
+        self.sesion.quitar_clip(cid)
+        self.sesion_editada(rehacer_audio=False)
+
+    def ver_todo(self) -> None:
+        total = max(self.sesion.duracion_pulsos(), 32.0)
+        ancho = max(200, self.vista.viewport().width() - 20)
+        self.vista.zoom((ancho / total) / self.vista.px_pulso, 0)
+        self.vista.horizontalScrollBar().setValue(0)
+
+    def enfocar_propiedades(self) -> None:
+        self.lateral.setCurrentIndex(1)
+        self.p_compas.setFocus()
+
+    # ===================================================== pistas
+    def cambiar_pista(self, pista_id: int, campo: str, valor) -> None:
+        p = self.sesion.pista(pista_id)
+        if p is None or getattr(p, campo) == valor:
+            return
+        if campo != "volumen_db":
+            self.guardar_historial()
+        setattr(p, campo, valor)
+        self._actualizar_reproduccion()
+        self.autoguardar()
+        if campo == "nombre":
+            self._seleccion(self.vista.seleccionado())
+
+    def eliminar_pista(self, pista_id: int) -> None:
+        p = self.sesion.pista(pista_id)
+        if p is None or len(self.sesion.pistas) <= 1:
+            return
+        n = sum(1 for c in self.sesion.clips if c.pista == pista_id)
+        if n:
+            r = QMessageBox.question(self, "Eliminar pista", f"«{p.nombre}» tiene {n} clip(s). ¿Eliminarla igual?\n"
+                                     "(Puedes deshacerlo con Ctrl+Z.)")
+            if r != QMessageBox.Yes:
+                return
+        self.guardar_historial()
+        self.sesion.quitar_pista(pista_id)
+        self.cabeceras.reconstruir()
+        self.sesion_editada(rehacer_audio=False)
+
+    # ================================================= tempo e imán
+    def _bpm_cambiado(self, valor: float) -> None:
+        if abs(valor - self.sesion.bpm) < 0.01:
+            return
+        self.guardar_historial()
+        self.sesion.cambiar_bpm(valor)
+        self.cabezal_pulsos = self.cabezal_pulsos  # en pulsos: no se mueve del compás
+        self.recargar_todo()
+        poner_estado(self.lbl_estado, f"Ajustando todo a {valor:g} BPM…")
+
+    def _iman_cambiado(self) -> None:
+        self.vista.unidad_iman = self.combo_iman.currentData()
+
+    # ================================================= reproducción
+    def _actualizar_reproduccion(self) -> None:
+        self.reproduccion.actualizar(self.motor.entradas(self.sesion))
+
+    def alternar_reproduccion(self) -> None:
+        if self.reproduccion.sonando:
+            self.reproduccion.detener()
+            self.temporizador.stop()
+            self.btn_play.setText("▶ Escuchar")
+            return
+        self.reproductor.detener()
+        self._actualizar_reproduccion()
+        self._inicio_reproduccion = self.cabezal_pulsos
+        self.reproduccion.mover(int(self.sesion.segundos(self.cabezal_pulsos) * SR))
+        if not self.reproduccion.iniciar():
+            poner_estado(self.lbl_estado, f"✖ {self.reproduccion.error}", "error")
+            return
+        self.btn_play.setText("⏸ Pausa")
+        self.temporizador.start()
+        if self.pendientes:
+            poner_estado(self.lbl_estado, "Algunos clips aún se están preparando y no suenan todavía.")
+
+    def detener(self) -> None:
+        estaba = self.reproduccion.sonando
+        self.reproduccion.detener()
+        self.temporizador.stop()
+        self.btn_play.setText("▶ Escuchar")
+        if estaba:
+            self.buscar(getattr(self, "_inicio_reproduccion", 0.0))
+
+    def buscar(self, pulsos: float) -> None:
+        self.cabezal_pulsos = max(0.0, pulsos)
+        self.reproduccion.mover(int(self.sesion.segundos(self.cabezal_pulsos) * SR))
+        self.vista.mover_cabezal(self.cabezal_pulsos)
+        self.regla.update()
+        self._actualizar_reloj()
+
+    def _tic(self) -> None:
+        if not self.reproduccion.sonando:
+            return
+        segundos = self.reproduccion.posicion / SR
+        self.cabezal_pulsos = self.sesion.pulsos(segundos)
+        self.vista.mover_cabezal(self.cabezal_pulsos, seguir=True)
+        self.regla.update()
+        self._actualizar_reloj()
+        if segundos > self.sesion.duracion_segundos() + 2:
+            self.detener()
+
+    def _actualizar_reloj(self) -> None:
+        self.lbl_tiempo.setText(formato_tiempo(self.sesion.segundos(self.cabezal_pulsos), self.sesion.bpm))
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        fuente = QFont("Consolas")
+        fuente.setStyleHint(QFont.Monospace)
+        fuente.setBold(True)
+        fuente.setPointSizeF(11 * self.prefs.escala_letra * 1.2)
+        if self.lbl_tiempo.font() != fuente:
+            self.lbl_tiempo.setFont(fuente)
+            ancho = QFontMetrics(fuente).horizontalAdvance("00:00.0  ·  000.4") + 40
+            self.lbl_tiempo.setMinimumWidth(ancho)
+
+    # =============================================== archivos de sesión
+    def nueva_sesion(self) -> None:
+        if self.sesion.clips:
+            r = QMessageBox.question(self, "Nueva mezcla", "¿Empezar una mezcla nueva? La actual se puede "
+                                     "recuperar con Ctrl+Z.")
+            if r != QMessageBox.Yes:
+                return
+        self.guardar_historial()
+        self.sesion = Sesion.nueva(4, self.sesion.bpm)
+        self.sesion.carpeta_separadas = self.prefs.carpeta_separadas
+        self.ruta_sesion = None
+        self.buscar(0)
+        self.recargar_todo()
+
+    def guardar_sesion(self) -> None:
+        carpeta = Path(self.prefs.carpeta_mezclas)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        sugerida = self.ruta_sesion or carpeta / f"Megamix {datetime.now():%Y-%m-%d}{EXTENSION}"
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar la mezcla para seguir otro día", str(sugerida),
+                                              f"Mezcla de DJ Betonera (*{EXTENSION})")
+        if not ruta:
+            return
+        if not ruta.endswith(EXTENSION):
+            ruta += EXTENSION
+        self.sesion.guardar(ruta)
+        self.ruta_sesion = Path(ruta)
+        poner_estado(self.lbl_estado, f"✔ Guardada: {Path(ruta).name}", "exito")
+
+    def abrir_sesion(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir una mezcla", self.prefs.carpeta_mezclas,
+                                              f"Mezcla de DJ Betonera (*{EXTENSION})")
+        if not ruta:
+            return
+        try:
+            s = Sesion.abrir(ruta)
+        except (OSError, ValueError, TypeError, KeyError):
+            poner_estado(self.lbl_estado, "✖ No se pudo abrir ese archivo.", "error")
+            return
+        faltan = sorted({c.nombre for c in s.clips if not Path(c.archivo).exists()})
+        self.guardar_historial()
+        self.sesion = s
+        self.sesion.carpeta_separadas = self.prefs.carpeta_separadas
+        self.ruta_sesion = Path(ruta)
+        self.buscar(0)
+        self.recargar_todo()
+        if faltan:
+            poner_estado(self.lbl_estado, "✖ No se encuentran: " + ", ".join(faltan), "error")
+
+    def exportar_mezcla(self) -> None:
+        if not self.sesion.clips:
+            poner_estado(self.lbl_estado, "✖ No hay nada que exportar todavía.", "error")
+            return
+        if self.pendientes:
+            poner_estado(self.lbl_estado, "Espera a que terminen de prepararse los clips y vuelve a intentar.",
+                         "error")
+            return
+        carpeta = Path(self.prefs.carpeta_mezclas)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        ruta, filtro = QFileDialog.getSaveFileName(
+            self, "Exportar la mezcla", str(carpeta / f"Megamix {datetime.now():%Y-%m-%d %H%M}.mp3"),
+            "MP3 320 kbps (*.mp3);;FLAC sin pérdida (*.flac);;WAV 24 bits (*.wav)")
+        if not ruta:
+            return
+        formato = Path(ruta).suffix.upper().lstrip(".")
+        if formato not in ("MP3", "FLAC", "WAV"):
+            formato = "MP3"
+            ruta += ".mp3"
+        copia = Sesion.desde_json(self.sesion.a_json())
+        self.barra.setVisible(True)
+        self.barra.setRange(0, 0)
+        poner_estado(self.lbl_estado, "Exportando la mezcla…")
+        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato)))
+
+    # ================================================== varios
+    def _actualizar_botones(self) -> None:
+        self.btn_deshacer.setEnabled(bool(self.historial))
+        self.btn_rehacer.setEnabled(bool(self.rehacer_pila))
+
+    def aplicar_tema(self) -> None:
+        self.colores = self._colores()
+        self._actualizar_reloj()
+        self.cabeceras.reconstruir()
+        self.vista.reconstruir()
+        self.vista.viewport().update()
+        self.regla.update()
+
+    def ocupada(self) -> bool:
+        return self.reproduccion.sonando
+
+    def cerrar(self) -> None:
+        self.reproduccion.detener()
+        self.autoguardar()
+        self.trabajador.terminar()
+        limpiar_cache()
+
+    def esperar_preparados(self, segundos: float = 120) -> None:
+        """Solo para pruebas automáticas."""
+        from PySide6.QtWidgets import QApplication
+
+        fin = time.time() + segundos
+        while (self.pendientes or not self.trabajador.cola.empty()) and time.time() < fin:
+            QApplication.processEvents()
+            time.sleep(0.03)
+        QApplication.processEvents()

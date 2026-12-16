@@ -6,19 +6,20 @@ Es un regalo de cumpleaños para William. Por eso está pensada para usarse con 
 
 ![Ícono](recursos/icono.png)
 
-## Qué hace (versión 0.2)
+## Qué hace (versión 0.3)
 
 | Pestaña | Función |
 |---|---|
 | **① Descargar** | Pega un enlace de YouTube u otro sitio y baja el audio. En «Calidad original» **no se vuelve a comprimir**. Cada canción se guarda en la carpeta de su género (Tropical, Pop, Tecno, Disco, Salsa, Rancheras…). |
 | **② Separar pistas** | Separa una canción en 2, 4 o 6 pistas con modelos de IA que funcionan **sin internet**. Cada pista se puede escuchar dentro de la app y se guarda en FLAC, WAV o MP3 para abrirla en Audition. |
-| **③ Mezclar** | Detecta el **tempo y los compases** de cada canción y las lleva a un **tempo base** común sin cambiar el tono. Las une en compases exactos con fundido, filtro de DJ, eco o corte, y agrega efectos (eco a tempo, reverb, radio). Puede usar versiones sin voz, solo voz o solo ritmo, y cerrar con un **final apoteósico**. Exporta en MP3, FLAC o WAV y, si se quiere, **pistas ya sincronizadas para Audition**. |
+| **③ Editor de mezcla** | Editor **multipista al estilo Adobe Audition**: biblioteca con canciones, pistas separadas y **141 efectos de sonido**; pistas con onda, regla en compases y cabezal; clips que se mueven, recortan y llevan fundidos con el mouse. Todo queda **ajustado al tempo base** y pegado al compás, así que nada se desincroniza. Incluye Mute/Solo/volumen por pista, efectos por clip (eco, reverb, radio), versiones sin voz o solo voz, **Armar automáticamente** para encadenar 10 canciones en segundos, deshacer, autoguardado y exportación a MP3/FLAC/WAV. |
 
 Accesibilidad:
 - Letra escalable con `Ctrl +` y `Ctrl −`.
 - Tema oscuro y tema claro, ambos con contraste WCAG AA o superior (se verifica en `tests/test_contraste.py`).
 - Foco de teclado visible y textos accesibles para lector de pantalla.
-- Atajos: `Ctrl+1`, `Ctrl+2` y `Ctrl+3` para cambiar de pestaña, `Enter` para descargar, `T` para marcar el ritmo, `Ctrl+↑/↓` para ordenar, `Esc` para cancelar y `F1` para la ayuda.
+- Atajos: `Ctrl+1/2/3` para las pestañas, `Espacio` para escuchar, `S` para dividir, `Ctrl+D` para duplicar, `Supr` para eliminar, `Ctrl+Z/Y` para deshacer y rehacer, flechas para mover clips, `Ctrl+rueda` para el zoom, `Esc` para cancelar y `F1` para la ayuda.
+- Diseñado y probado para pantallas de 1366×768.
 
 ## Instalar (para William)
 
@@ -43,6 +44,8 @@ Accesibilidad:
 | Descarga | [yt-dlp](https://github.com/yt-dlp/yt-dlp) + Deno | Es el estándar abierto. Desde nov-2025 YouTube exige un runtime JS (Deno), que viene incluido. No ejecuta código remoto (`remote_components=[]`). |
 | Tempo y efectos | [pedalboard](https://github.com/spotify/pedalboard) (Spotify) con Rubber Band | Usa el motor R2 con transientes nítidos. El motor R3 «alta calidad» corre el bombo hasta ±40 ms y desincroniza, como se midió en `tests/test_mezclador.py`. Los efectos (reverb, delay, filtros, compresor, limitador) son de calidad profesional. |
 | Análisis de ritmo | librosa + ajuste propio de grilla | Tempo con error menor a 0,02 % y compás con ±25 ms en pruebas. Se puede corregir a mano tocando el ritmo con la tecla T, útil para rancheras de tempo libre. |
+| Editor | Qt (QGraphicsView) + sounddevice | Cada canción se ajusta una vez al tempo y queda en caché en disco (mmap), así 10 canciones no llenan los 8 GB de RAM. En vivo solo se suman buffers: 0,07 ms por bloque. |
+| Efectos de sonido | [sfx-kit](https://github.com/wyzowl/sfx-kit) + [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi/tree/main/etc/samples) + sintetizados | Todo CC0 (dominio público), con el detalle en `efectos/LICENCIAS.md`. Se generan con `scripts/preparar_efectos.py`. |
 | Separación | [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) | Reúne los modelos de UVR y Demucs v4 en una librería mantenida. El repositorio original de Demucs fue archivado en 2025. |
 | Interfaz | PySide6 (Qt) | Nativa, accesible y con reproductor de audio integrado. |
 | Empaquetado | PyInstaller + Inno Setup en GitHub Actions | Se compila solo en Windows y se verifica con `--diagnostico` antes de publicar. |
@@ -61,8 +64,10 @@ Los tiempos se midieron en un entorno de 2 núcleos sin GPU. En el PC de William
 ## Hoja de ruta
 
 - [x] **v0.1**: descargar y separar.
-- [x] **v0.2**: mezclador con tempo base, transiciones en compás, efectos, final apoteósico y exportación para Audition.
-- [ ] Vista previa de cada transición antes de crear la mezcla completa.
+- [x] **v0.2**: motor de mezcla con tempo base, transiciones en compás, efectos y final apoteósico.
+- [x] **v0.3**: editor multipista con biblioteca de efectos.
+- [ ] Automatización de volumen y filtro dentro de un clip (curvas).
+- [ ] Más efectos en vivo por pista (ecualizador de 3 bandas).
 - [ ] Detección de tonalidad para sugerir canciones que combinan.
 - [ ] Mezcla en vivo con dos platos, o exportar `.stem.mp4` para Mixxx 2.6.
 

@@ -6,3 +6,4 @@ audio-separator[cpu]>=0.30
 audioread>=3.0               # audio-separator lo usa pero no lo declara
 soundfile>=0.12
 pedalboard>=0.9.16            # cambio de tempo (Rubber Band) y efectos de audio
+sounddevice>=0.5              # reproducción en vivo del editor (trae PortAudio en Windows)

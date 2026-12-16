@@ -98,12 +98,43 @@ def ejecutar() -> int:
             salida = audio.guardar(mezcla, Path(tmp) / "mezcla.mp3", "MP3")
             return f"tempos {detectados} → 112 BPM, {mezcla.shape[1] / audio.SR:.0f} s, {salida.stat().st_size // 1024} KB"
 
+    def _sonido():
+        import sounddevice as sd
+
+        return f"PortAudio {sd.get_portaudio_version()[1]}"
+
+    def _efectos():
+        carpeta = config.carpeta_recursos() / "efectos"
+        n = len(list(carpeta.rglob("*.flac")))
+        if n < 100:
+            raise FileNotFoundError(f"solo {n} efectos en {carpeta}")
+        return f"{n} efectos"
+
+    def _editor():
+        from .editor import armado
+        from .editor.motor import Motor, exportar
+        from .editor.sesion import Clip, Sesion
+
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Sesion.nueva(2, 120)
+            bocina = next((config.carpeta_recursos() / "efectos").rglob("Bocina*.flac"))
+            s.clips.append(Clip(s.nuevo_id(), s.pistas[1].id, str(bocina), "efecto", 0, 1.0))
+            motor = Motor()
+            for c in s.clips:
+                motor.preparar(c, s.bpm)
+            ruta = exportar(s, motor, Path(tmp) / "editor.wav", "WAV")
+            assert armado is not None
+            return f"exportación del editor OK ({ruta.stat().st_size // 1024} KB)"
+
     revisar("yt-dlp", _ytdlp)
     revisar("FFmpeg", lambda: _binario("ffmpeg"))
     revisar("Deno", lambda: _binario("deno"))
     revisar("Modelos", _modelos)
     revisar("Separación de prueba", _separacion)
     revisar("Mezcla de prueba", _mezcla)
+    revisar("Salida de sonido", _sonido)
+    revisar("Biblioteca de efectos", _efectos)
+    revisar("Editor multipista", _editor)
 
     informe = "\n".join(lineas) + f"\n\nRESULTADO: {'TODO BIEN' if ok else 'HAY PROBLEMAS'}\n"
     destino = config.carpeta_datos_app() / "diagnostico.txt"
