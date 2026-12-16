@@ -6,7 +6,10 @@
 - **Tono** por clip, para subir o bajar una canción en semitonos sin cambiar su velocidad.
 - **🥁 Metrónomo** al escuchar, para comprobar de oído que todo va al ritmo.
 - **Pistas para Audition**: exporta cada pista como WAV, ya sincronizadas (menú «📁 Mezcla»).
-- Si algo falla, se guarda un informe y la app sigue funcionando.
+- Más estable: se corrigieron 11 problemas encontrados en una revisión a fondo (por ejemplo, canciones que
+  podían quedar sin sonido después de cambiar el tempo, o un cierre inesperado al buscar).
+- Si algo falla, se guarda un informe y la app sigue funcionando. La mezcla se guarda de forma segura
+  y con copia de respaldo.
 - Bienvenida de cumpleaños 🎉.
 
 ## 0.4.1

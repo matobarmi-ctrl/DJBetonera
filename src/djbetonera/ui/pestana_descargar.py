@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -23,9 +23,10 @@ from PySide6.QtWidgets import (
 from .. import descargador
 from ..config import GENEROS_INICIALES, Preferencias
 from .componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from .hilos import HiloFondo
 
 
-class HiloDescarga(QThread):
+class HiloDescarga(HiloFondo):
     progreso = Signal(object)  # descargador.Progreso
     terminado = Signal(list)  # list[Path]
     fallo = Signal(str)
@@ -50,7 +51,7 @@ class HiloDescarga(QThread):
             self.fallo.emit("Ocurrió un error inesperado al descargar. Inténtalo de nuevo.")
 
 
-class HiloBusqueda(QThread):
+class HiloBusqueda(HiloFondo):
     listo = Signal(list, str)
 
     def __init__(self, texto: str):
@@ -342,14 +343,17 @@ class PestanaDescargar(QWidget):
             return
         self.hilo_busqueda = HiloBusqueda(texto)
         self.hilo_busqueda.listo.connect(self._resultados_listos)
+        self.hilo_busqueda.finished.connect(self._busqueda_terminada)
         self.btn_buscar.setEnabled(False)
         self.barra.setRange(0, 0)
         poner_estado(self.lbl_estado, f"Buscando «{texto}» en YouTube…")
         self.hilo_busqueda.start()
 
-    def _resultados_listos(self, resultados: list, error: str) -> None:
+    def _busqueda_terminada(self) -> None:
         self.hilo_busqueda = None
-        self.btn_buscar.setEnabled(True)
+        self.btn_buscar.setEnabled(self.hilo is None)
+
+    def _resultados_listos(self, resultados: list, error: str) -> None:
         self.barra.setRange(0, 100)
         self.barra.setValue(0)
         if error:

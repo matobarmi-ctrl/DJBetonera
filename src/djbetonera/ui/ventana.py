@@ -239,7 +239,7 @@ class VentanaPrincipal(QMainWindow):
         caja.exec()
 
     def closeEvent(self, evento):  # noqa: N802
-        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada():
+        if self.pestana_descargar.ocupada() or self.pestana_separar.ocupada() or self.pestana_mezclar.ocupada():
             r = QMessageBox.question(self, "¿Salir?",
                                      "Hay una tarea en curso. Si sales ahora se cancelará. ¿Salir igual?")
             if r != QMessageBox.Yes:

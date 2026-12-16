@@ -203,7 +203,7 @@ def test_tono_no_cambia_el_largo(canciones):
     m = Motor()
     normal = m.preparar(c, s.bpm)
     c.tono = 3
-    assert m.clave_fuente(c, s.bpm) != Motor.clave_fuente(Clip(**{**c.__dict__, "tono": 0}), s.bpm)
+    assert m.clave_fuente(c, s.bpm) != m.clave_fuente(Clip(**{**c.__dict__, "tono": 0}), s.bpm)
     subido = m.preparar(c, s.bpm)
     assert abs(subido.shape[1] - normal.shape[1]) < SR * 0.05
 

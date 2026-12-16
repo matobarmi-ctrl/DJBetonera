@@ -115,13 +115,25 @@ def nombre_seguro(texto: str) -> str:
     return texto[:120] or "cancion"
 
 
+def nombre_carpeta(stem: str) -> str:
+    """Nombre corto para la carpeta de pistas de una canción. Windows no admite rutas de más
+    de 260 caracteres, y los títulos de YouTube pueden ser muy largos."""
+    return nombre_seguro(stem)[:60].strip(" .") or "cancion"
+
+
 def carpeta_salida_para(archivo: Path, carpeta_base: Path) -> Path:
-    return carpeta_base / nombre_seguro(archivo.stem)
+    return carpeta_base / nombre_carpeta(archivo.stem)
 
 
 def nombres_salida(archivo: Path, modo: Modo) -> dict[str, str]:
-    base = nombre_seguro(archivo.stem)
-    return {p: f"{base} - {NOMBRES_PISTAS[p]}" for p in modo.pistas}
+    """Dentro de la carpeta de la canción, cada pista se llama solo «Voz», «Bajo», etc."""
+    return {p: NOMBRES_PISTAS[p] for p in modo.pistas}
+
+
+def clave_de_pista(stem: str) -> str | None:
+    """«Voz» o «Mi canción - Voz» (nombre antiguo) → «vocals»."""
+    por_nombre = {v: k for k, v in NOMBRES_PISTAS.items()}
+    return por_nombre.get(stem) or por_nombre.get(stem.rsplit(" - ", 1)[-1])
 
 
 # --------------------------------------------------------------------------

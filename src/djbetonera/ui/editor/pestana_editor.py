@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -37,10 +37,11 @@ from ... import mezclador as mz
 from ...audio import SR
 from ...config import Preferencias
 from ...editor import armado
-from ...editor.motor import Motor, exportar, limpiar_cache
+from ...editor.motor import Motor, exportar
 from ...editor.reproduccion import Reproduccion
 from ...editor.sesion import EXTENSION, Clip, Sesion
 from ..componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from ..hilos import HiloFondo
 from ..estilos import TEMAS
 from .biblioteca import Biblioteca
 from .linea_tiempo import ALTO_REGLA, Cabeceras, Regla, VistaPistas, formato_tiempo
@@ -61,21 +62,25 @@ def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
         base = Path(prefs.carpeta_descargas)
         if base.is_dir():
             for p in base.rglob("*"):
-                if p.suffix.lower() in separador.EXTENSIONES_AUDIO and separador.nombre_seguro(p.stem) == nombre:
+                if p.suffix.lower() in separador.EXTENSIONES_AUDIO and separador.nombre_carpeta(p.stem) == nombre:
                     return analisis.analizar(p)
     return analisis.analizar(ruta)
 
 
-class Trabajador(QThread):
+class Trabajador(HiloFondo):
     """Hilo de fondo: prepara audio, analiza ritmo y exporta, sin congelar la interfaz."""
     hecho = Signal(str, object)
 
     def __init__(self):
         super().__init__()
         self.cola: queue.Queue = queue.Queue()
+        self.actual = ""  # tipo de la tarea que se está haciendo ahora
 
     def encargar(self, tipo: str, funcion, *args) -> None:
         self.cola.put((tipo, funcion, args))
+
+    def ocupado_en(self, tipo: str) -> bool:
+        return self.actual == tipo or any(t and t[0] == tipo for t in list(self.cola.queue))
 
     def run(self) -> None:
         while True:
@@ -83,6 +88,7 @@ class Trabajador(QThread):
             if tarea is None:
                 return
             tipo, funcion, args = tarea
+            self.actual = tipo
             try:
                 self.hecho.emit(tipo, ("ok", funcion(*args)))
             except Exception as e:  # noqa: BLE001
@@ -90,8 +96,17 @@ class Trabajador(QThread):
 
                 logging.getLogger("djbetonera").error("Error en tarea «%s»:\n%s", tipo, traceback.format_exc())
                 self.hecho.emit(tipo, ("error", (e, traceback.format_exc())))
+            finally:
+                self.actual = ""
 
     def terminar(self) -> None:
+        """Descarta lo que falte y termina. Es un hilo daemon: si algo largo sigue en curso,
+        se corta al salir sin abortar la aplicación."""
+        try:
+            while True:
+                self.cola.get_nowait()
+        except queue.Empty:
+            pass
         self.cola.put(None)
         self.wait(3000)
 
@@ -102,12 +117,16 @@ class PestanaEditor(QWidget):
         self.prefs = prefs
         self.reproductor = reproductor
         self.motor = Motor()
+        self.motor.carpeta_separadas = prefs.carpeta_separadas
         self.reproduccion = Reproduccion()
         self.colores = self._colores()
         self.historial: list[str] = []
         self.rehacer_pila: list[str] = []
         self.cabezal_pulsos = 0.0
-        self.pendientes: set[int] = set()
+        # id del clip → «huella» de lo que se está preparando (fuente + efecto). Si el clip cambia
+        # mientras tanto, la huella cambia y se vuelve a encargar (antes quedaban clips mudos).
+        self.pendientes: dict[int, str] = {}
+        self.fallidos: dict[int, str] = {}
         self.ruta_sesion: Path | None = None
         self.sesion = self._cargar_autoguardado()
         self.sesion.carpeta_separadas = prefs.carpeta_separadas
@@ -119,6 +138,8 @@ class PestanaEditor(QWidget):
         self.temporizador.timeout.connect(self._tic)
         self._construir()
         self.recargar_todo()
+        if self.aviso_inicio:
+            poner_estado(self.lbl_estado, self.aviso_inicio, "error")
 
     # =============================================================== UI
     def _colores(self) -> dict:
@@ -391,17 +412,48 @@ class PestanaEditor(QWidget):
         return config.carpeta_datos_app() / f"sesion_actual{EXTENSION}"
 
     def _cargar_autoguardado(self) -> Sesion:
+        """Abre la mezcla de la última vez. Si el archivo está dañado no se pisa: se aparta con
+        otro nombre y se usa la copia de respaldo (.bak)."""
+        self.aviso_inicio = ""
+        ruta = self._ruta_auto()
+        if not ruta.exists():
+            return Sesion.nueva(4, 120.0)
         try:
-            s = Sesion.abrir(self._ruta_auto())
+            s = Sesion.abrir(ruta)
             if s.pistas:
                 return s
         except (OSError, ValueError, TypeError, KeyError):
-            pass
+            apartado = ruta.with_name(f"sesion_dañada_{datetime.now():%Y%m%d-%H%M%S}{EXTENSION}")
+            try:
+                ruta.replace(apartado)
+            except OSError:
+                pass
+            respaldo = ruta.with_name(ruta.name + ".bak")
+            try:
+                s = Sesion.abrir(respaldo)
+                self.aviso_inicio = "Se recuperó tu última mezcla desde la copia de respaldo."
+                return s
+            except (OSError, ValueError, TypeError, KeyError):
+                self.aviso_inicio = (f"La mezcla anterior no se pudo abrir; quedó guardada como «{apartado.name}» "
+                                     "por si se puede recuperar.")
         return Sesion.nueva(4, 120.0)
 
     def autoguardar(self) -> None:
+        """Agenda el guardado (se agrupan los cambios seguidos, como al mover el volumen)."""
+        if not hasattr(self, "_temporizador_guardado"):
+            self._temporizador_guardado = QTimer(self)
+            self._temporizador_guardado.setSingleShot(True)
+            self._temporizador_guardado.setInterval(700)
+            self._temporizador_guardado.timeout.connect(self.guardar_ahora)
+        self._temporizador_guardado.start()
+
+    def guardar_ahora(self) -> None:
+        ahora = time.monotonic()
+        respaldo = ahora - getattr(self, "_ultimo_respaldo", 0.0) > 60  # .bak como mucho cada minuto
         try:
-            self.sesion.guardar(self._ruta_auto())
+            self.sesion.guardar(self._ruta_auto(), respaldo=respaldo)
+            if respaldo:
+                self._ultimo_respaldo = ahora
         except OSError:
             pass
 
@@ -458,21 +510,45 @@ class PestanaEditor(QWidget):
             self._seleccion(clip_id)
 
     # ====================================================== preparación
+    def _huella(self, c: Clip) -> str:
+        bpm = self.sesion.bpm
+        fx = self.motor.clave_procesado(c, bpm) if c.efecto != "ninguno" else ""
+        return self.motor.clave_fuente(c, bpm) + "|" + fx
+
+    def clip_listo(self, c: Clip) -> bool:
+        bpm = self.sesion.bpm
+        return self.motor.lista(c, bpm) and (c.efecto == "ninguno" or self.motor.procesado(c, bpm) is not None)
+
     def preparar_todo(self) -> None:
+        vivos = {c.id for c in self.sesion.clips}
+        self.fallidos = {k: v for k, v in self.fallidos.items() if k in vivos}
         for c in self.sesion.clips:
-            listo = self.motor.lista(c, self.sesion.bpm)
-            fx_listo = c.efecto == "ninguno" or self.motor.procesado(c, self.sesion.bpm) is not None
-            if (not listo or not fx_listo) and c.id not in self.pendientes:
-                self.pendientes.add(c.id)
-                self.trabajador.encargar("preparado", self._preparar_uno, replace(c), self.sesion.bpm)
+            if self.clip_listo(c):
+                self.fallidos.pop(c.id, None)
+                continue
+            huella = self._huella(c)
+            if self.pendientes.get(c.id) == huella or self.fallidos.get(c.id) == huella:
+                continue
+            self.pendientes[c.id] = huella
+            self.trabajador.encargar("preparado", self._preparar_uno, replace(c), self.sesion.bpm, huella)
         self._mostrar_pendientes()
 
-    def _preparar_uno(self, c: Clip, bpm: float) -> int:
-        self.motor.preparar(c, bpm, self.prefs.carpeta_separadas)
-        self.motor.preparar_efecto(c, bpm)
-        return c.id
+    def _preparar_uno(self, c: Clip, bpm: float, huella: str):
+        try:
+            self.motor.preparar(c, bpm, self.prefs.carpeta_separadas)
+            self.motor.preparar_efecto(c, bpm)
+            return c.id, huella, ""
+        except Exception as e:  # noqa: BLE001 - se informa por clip
+            import logging
+
+            logging.getLogger("djbetonera").error("No se pudo preparar «%s»: %s\n%s", c.nombre, e,
+                                                  traceback.format_exc())
+            mensaje = str(e) if isinstance(e, (OSError, ValueError, mz.ErrorParaUsuario)) else type(e).__name__
+            return c.id, huella, mensaje
 
     def _mostrar_pendientes(self) -> None:
+        if self.fallidos and not self.pendientes:
+            return  # dejar a la vista el aviso del clip que falló
         if self.pendientes:
             poner_estado(self.lbl_estado, f"Preparando {len(self.pendientes)} clip(s) al tempo base… "
                                           "Puedes seguir trabajando.")
@@ -482,20 +558,25 @@ class PestanaEditor(QWidget):
     def _trabajo_hecho(self, tipo: str, resultado) -> None:
         estado, dato = resultado
         if tipo == "preparado":
-            if estado == "ok":
-                self.pendientes.discard(dato)
-                self.vista.refrescar_clip(dato)
-                c = self.sesion.clip(dato)
-                if c is not None:
-                    largo = self.motor.duracion_fuente(c, self.sesion.bpm)
-                    if largo is not None and c.desde + c.duracion > largo + 0.01:
-                        c.duracion = max(0.1, largo - c.desde)
-                        self.vista.refrescar_clip(dato)
-            else:
+            if estado != "ok":  # no debería pasar: _preparar_uno atrapa sus errores
                 self.pendientes.clear()
-                poner_estado(self.lbl_estado, f"✖ No se pudo preparar un clip: {dato[0]}", "error")
+                self.preparar_todo()
+                return
+            clip_id, huella, error = dato
+            if self.pendientes.get(clip_id) == huella:
+                del self.pendientes[clip_id]
+            c = self.sesion.clip(clip_id)
+            if error:
+                self.fallidos[clip_id] = huella
+                nombre = c.nombre if c else "un clip"
+                poner_estado(self.lbl_estado, f"✖ No se pudo preparar «{nombre}»: {error}", "error")
+            elif c is not None:
+                largo = self.motor.duracion_fuente(c, self.sesion.bpm)
+                if largo is not None and c.desde + c.duracion > largo + 0.01:
+                    c.duracion = max(0.1, largo - c.desde)
+            self.vista.refrescar_clip(clip_id)
             self._actualizar_reproduccion()
-            self._mostrar_pendientes()
+            self.preparar_todo()  # por si el clip cambió mientras se preparaba
         elif tipo == "analizado":
             self._recibir_analisis(estado, dato)
         elif tipo == "armado":
@@ -982,13 +1063,28 @@ class PestanaEditor(QWidget):
         if faltan:
             poner_estado(self.lbl_estado, "✖ No se encuentran: " + ", ".join(faltan), "error")
 
+    def _puede_exportar(self) -> bool:
+        """Solo se exporta con todos los clips preparados (antes podía salir una mezcla incompleta)."""
+        self.preparar_todo()
+        no_listos = [c for c in self.sesion.clips if not self.clip_listo(c)]
+        fallidos = [c for c in no_listos if c.id in self.fallidos]
+        if len(fallidos) < len(no_listos):
+            poner_estado(self.lbl_estado, f"Espera: aún se están preparando {len(no_listos) - len(fallidos)} "
+                                          "clip(s). Vuelve a intentar en un momento.", "error")
+            return False
+        if fallidos:
+            nombres = "\n".join(f"• {c.nombre}" for c in fallidos[:8])
+            r = QMessageBox.question(self, "Hay clips con problemas",
+                                     f"Estos clips no se pudieron preparar y no sonarán:\n\n{nombres}\n\n"
+                                     "¿Exportar igual, sin ellos?")
+            return r == QMessageBox.Yes
+        return True
+
     def exportar_mezcla(self) -> None:
         if not self.sesion.clips:
             poner_estado(self.lbl_estado, "✖ No hay nada que exportar todavía.", "error")
             return
-        if self.pendientes:
-            poner_estado(self.lbl_estado, "Espera a que terminen de prepararse los clips y vuelve a intentar.",
-                         "error")
+        if not self._puede_exportar():
             return
         carpeta = Path(self.prefs.carpeta_mezclas)
         carpeta.mkdir(parents=True, exist_ok=True)
@@ -1011,9 +1107,7 @@ class PestanaEditor(QWidget):
         if not self.sesion.clips:
             poner_estado(self.lbl_estado, "✖ No hay nada que exportar todavía.", "error")
             return
-        if self.pendientes:
-            poner_estado(self.lbl_estado, "Espera a que terminen de prepararse los clips y vuelve a intentar.",
-                         "error")
+        if not self._puede_exportar():
             return
         base = Path(self.prefs.carpeta_mezclas)
         base.mkdir(parents=True, exist_ok=True)
@@ -1040,13 +1134,13 @@ class PestanaEditor(QWidget):
         self.regla.update()
 
     def ocupada(self) -> bool:
-        return self.reproduccion.sonando
+        """¿Hay una exportación en curso (que se perdería al cerrar)?"""
+        return self.trabajador.ocupado_en("exportado")
 
     def cerrar(self) -> None:
         self.reproduccion.detener()
-        self.autoguardar()
+        self.guardar_ahora()
         self.trabajador.terminar()
-        limpiar_cache()
 
     def esperar_preparados(self, segundos: float = 120) -> None:
         """Solo para pruebas automáticas."""

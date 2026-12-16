@@ -162,8 +162,25 @@ class Sesion:
         clips = [Clip(**c) for c in d.pop("clips", [])]
         return cls(pistas=pistas, clips=clips, **d)
 
-    def guardar(self, ruta: Path | str) -> None:
-        Path(ruta).write_text(json.dumps(asdict(self), indent=1, ensure_ascii=False), encoding="utf-8")
+    def guardar(self, ruta: Path | str, respaldo: bool = False) -> None:
+        """Guarda de forma segura: escribe un archivo temporal y lo reemplaza de una vez, así un
+        corte de luz a mitad de camino nunca deja el archivo a medias. Con `respaldo`, la versión
+        anterior queda como .bak."""
+        import os
+        import shutil
+
+        ruta = Path(ruta)
+        temporal = ruta.with_name(ruta.name + ".tmp")
+        with open(temporal, "w", encoding="utf-8") as f:
+            f.write(json.dumps(asdict(self), indent=1, ensure_ascii=False))
+            f.flush()
+            os.fsync(f.fileno())
+        if respaldo and ruta.exists():
+            try:
+                shutil.copy2(ruta, ruta.with_name(ruta.name + ".bak"))
+            except OSError:
+                pass
+        os.replace(temporal, ruta)
 
     @classmethod
     def abrir(cls, ruta: Path | str) -> "Sesion":

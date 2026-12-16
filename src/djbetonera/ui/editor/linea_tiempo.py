@@ -60,6 +60,7 @@ class ClipItem(QGraphicsItem):
         self._editado = False
         self._cache_onda: tuple | None = None
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
+        self.setFlag(QGraphicsItem.ItemUsesExtendedStyleOption, True)  # para dibujar solo lo visible
         self.setAcceptHoverEvents(True)
         self.setToolTip(clip.nombre)
         self.sincronizar()
@@ -88,34 +89,49 @@ class ClipItem(QGraphicsItem):
         return QRectF(0, 0, self.ancho, ALTO_PISTA - 6)
 
     # ----------------------------------------------------------- dibujo
-    def _onda(self, w: float, h: float) -> QPainterPath | None:
+    def _valores_onda(self, w: float) -> np.ndarray | None:
+        """Altura de la onda por cada columna de 2 px (vectorizado y en caché)."""
         c = self.clip
         ed = self.vista.editor
         picos = ed.motor.picos(c, ed.sesion.bpm)
-        if picos is None:
+        if picos is None or len(picos) == 0:
             return None
-        clave = (round(w), round(h), round(c.desde, 3), round(c.duracion, 3), id(picos))
+        clave = (round(w), round(c.desde, 3), round(c.duracion, 3), id(picos))
         if self._cache_onda and self._cache_onda[0] == clave:
             return self._cache_onda[1]
+        columnas = max(1, int(w / 2))
         i0 = c.desde * SR / PICOS_POR
         i1 = (c.desde + c.duracion) * SR / PICOS_POR
-        columnas = max(1, int(w / 2))
-        bordes = np.linspace(i0, i1, columnas + 1)
-        idx = np.clip(bordes.astype(int), 0, len(picos))
-        valores = np.array([picos[a:max(b, a + 1)].max() if a < len(picos) else 0.0
-                            for a, b in zip(idx[:-1], idx[1:])], dtype=np.float32)
-        valores = np.clip(valores, 0, 1)
+        inicios = np.clip(np.linspace(i0, i1, columnas, endpoint=False).astype(np.int64), 0, len(picos) - 1)
+        valores = np.maximum.reduceat(picos, inicios) if len(inicios) else np.zeros(0, np.float32)
+        # reduceat con índices repetidos devuelve un solo valor: está bien para el dibujo
+        valores = np.clip(valores.astype(np.float32), 0, 1)
+        valores[inicios >= len(picos) - 1] = 0
+        self._cache_onda = (clave, valores)
+        return valores
+
+    def _onda(self, w: float, h: float, x0: float = 0.0, x1: float | None = None) -> QPainterPath | None:
+        """Camino de la onda solo entre x0 y x1 (la parte visible): rápido aunque el clip mida
+        decenas de miles de píxeles con mucho zoom."""
+        valores = self._valores_onda(w)
+        if valores is None:
+            return None
+        x1 = w if x1 is None else x1
+        a = max(0, int(x0 // 2) - 1)
+        b = min(len(valores), int(x1 // 2) + 2)
+        if b <= a:
+            return QPainterPath()
         medio = 18 + (h - 18) / 2
         alto = (h - 22) / 2
+        xs = np.arange(a, b) * 2.0
+        tramo = valores[a:b]
         camino = QPainterPath()
-        xs = np.linspace(0, w, columnas)
-        camino.moveTo(0, medio)
-        for x, v in zip(xs, valores):
+        camino.moveTo(float(xs[0]), medio)
+        for x, v in zip(xs, tramo):
             camino.lineTo(float(x), float(medio - v * alto))
-        for x, v in zip(xs[::-1], valores[::-1]):
+        for x, v in zip(xs[::-1], tramo[::-1]):
             camino.lineTo(float(x), float(medio + v * alto))
         camino.closeSubpath()
-        self._cache_onda = (clave, camino)
         return camino
 
     def paint(self, p: QPainter, _opt, _w=None) -> None:
@@ -136,7 +152,11 @@ class ClipItem(QGraphicsItem):
         p.setBrush(color(base, 0.8 if tema["oscuro"] else 1.1))
         p.drawRoundedRect(QRectF(0, 0, w, 18), 5, 5)
         lista = ed.motor.lista(c, ed.sesion.bpm)
-        onda = self._onda(w, h) if lista else None
+        visible = getattr(_opt, "exposedRect", None)
+        if visible is not None and not visible.isEmpty():
+            onda = self._onda(w, h, visible.left(), visible.right()) if lista else None
+        else:
+            onda = self._onda(w, h) if lista else None
         if onda is not None:
             p.setBrush(color(base, 1.5 if tema["oscuro"] else 0.6))
             p.drawPath(onda)

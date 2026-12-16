@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,14 +38,32 @@ def carpeta_cache() -> Path:
     return ruta
 
 
-def limpiar_cache(maximo_gb: float = 8.0) -> None:
-    """Borra los archivos de caché más antiguos si se pasa del máximo."""
-    archivos = sorted(carpeta_cache().glob("*.npy"), key=lambda p: p.stat().st_atime)
-    total = sum(p.stat().st_size for p in archivos)
-    while archivos and total > maximo_gb * 1024 ** 3:
-        p = archivos.pop(0)
-        total -= p.stat().st_size
-        p.unlink(missing_ok=True)
+def limpiar_cache(maximo_gb: float = 6.0) -> None:
+    """Borra los archivos de caché menos usados si se pasa del máximo.
+
+    Se llama al iniciar, ANTES de abrir ninguno: en Windows no se puede borrar un
+    archivo que está mapeado en memoria. Igual se ignora cualquier archivo en uso."""
+    try:
+        archivos = []
+        for p in carpeta_cache().glob("*.npy"):
+            try:
+                st = p.stat()
+                archivos.append((max(st.st_atime, st.st_mtime), st.st_size, p))
+            except OSError:
+                continue
+        archivos.sort()
+        total = sum(t for _, t, _ in archivos)
+        limite = maximo_gb * 1024 ** 3
+        for _, tamano, p in archivos:
+            if total <= limite:
+                break
+            try:
+                p.unlink()
+                total -= tamano
+            except OSError:
+                pass  # en uso u otro problema: se intentará la próxima vez
+    except OSError:
+        pass
 
 
 @dataclass
@@ -59,28 +78,40 @@ class Entrada:
     fundido_salida: int
 
 
+MAX_PROCESADOS_BYTES = 700 * 1024 * 1024  # clips con efecto guardados en RAM (8 GB en el PC de William)
+
+
 class Motor:
-    def __init__(self):
+    def __init__(self, limpiar: bool = True):
+        if limpiar:
+            limpiar_cache()
         self._fuentes: dict[str, np.ndarray] = {}
         self._picos: dict[str, np.ndarray] = {}
-        self._procesados: dict[str, np.ndarray] = {}
+        self._procesados: "OrderedDict[str, np.ndarray]" = OrderedDict()
         self._candado = threading.Lock()
+        self.carpeta_separadas = ""
 
     # ------------------------------------------------------------ claves
-    @staticmethod
-    def clave_fuente(c: Clip, bpm: float) -> str:
+    def clave_fuente(self, c: Clip, bpm: float) -> str:
         try:
             mtime = int(Path(c.archivo).stat().st_mtime)
         except OSError:
             mtime = 0
         if c.tipo == "cancion":
+            pistas = ""
+            if c.version != "completa" and self.carpeta_separadas:
+                # si se vuelve a separar la canción, las pistas cambian y la caché debe notarlo
+                encontradas = mz.pistas_separadas(c.archivo, self.carpeta_separadas)
+                try:
+                    pistas = ",".join(f"{k}:{int(p.stat().st_mtime)}" for k, p in sorted(encontradas.items()))
+                except OSError:
+                    pistas = "?"
             return _hash("cancion", c.archivo, mtime, c.version, round(c.bpm_fuente or 0, 3),
-                         round(c.primer_compas, 4), round(bpm, 3), c.tono)
+                         round(c.primer_compas, 4), round(bpm, 3), c.tono, pistas)
         return _hash("efecto", c.archivo, mtime, c.tono)
 
-    @staticmethod
-    def clave_procesado(c: Clip, bpm: float) -> str:
-        return _hash(Motor.clave_fuente(c, bpm), c.efecto, round(c.desde, 4), round(c.duracion, 4), round(bpm, 3))
+    def clave_procesado(self, c: Clip, bpm: float) -> str:
+        return _hash(self.clave_fuente(c, bpm), c.efecto, round(c.desde, 4), round(c.duracion, 4), round(bpm, 3))
 
     # ----------------------------------------------------------- fuentes
     def lista(self, c: Clip, bpm: float) -> bool:
@@ -137,7 +168,13 @@ class Motor:
     def procesado(self, c: Clip, bpm: float) -> np.ndarray | None:
         if c.efecto == "ninguno":
             return None
-        return self._procesados.get(self.clave_procesado(c, bpm))
+        clave = self.clave_procesado(c, bpm)
+        datos = self._procesados.get(clave)
+        if datos is not None:
+            with self._candado:
+                if clave in self._procesados:
+                    self._procesados.move_to_end(clave)  # usado hace poco
+        return datos
 
     def preparar_efecto(self, c: Clip, bpm: float) -> None:
         if c.efecto == "ninguno":
@@ -154,8 +191,10 @@ class Motor:
         procesado = mz.aplicar_efecto(tramo, c.efecto, bpm).astype(np.float32)
         with self._candado:
             self._procesados[clave] = procesado
-            if len(self._procesados) > 40:  # no acumular memoria sin límite
-                self._procesados.pop(next(iter(self._procesados)))
+            # límite por tamaño (no por cantidad): se descartan los menos usados
+            while (sum(a.nbytes for a in self._procesados.values()) > MAX_PROCESADOS_BYTES
+                   and len(self._procesados) > 1):
+                self._procesados.popitem(last=False)
 
     def duracion_fuente(self, c: Clip, bpm: float) -> float | None:
         f = self.fuente(c, bpm)

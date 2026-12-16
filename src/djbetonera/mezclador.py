@@ -101,10 +101,9 @@ def pistas_separadas(archivo: Path | str, carpeta_separadas: Path | str) -> dict
     encontradas: dict[str, Path] = {}
     if not carpeta.is_dir():
         return encontradas
-    por_nombre = {v: k for k, v in separador.NOMBRES_PISTAS.items()}
     for p in carpeta.iterdir():
-        if p.suffix.lower() in separador.EXTENSIONES_AUDIO and " - " in p.stem:
-            clave = por_nombre.get(p.stem.rsplit(" - ", 1)[-1])
+        if p.suffix.lower() in separador.EXTENSIONES_AUDIO:
+            clave = separador.clave_de_pista(p.stem)
             if clave:
                 encontradas[clave] = p
     return encontradas

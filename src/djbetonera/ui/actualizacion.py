@@ -7,15 +7,16 @@ import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QWidget
 
 from .. import __version__, actualizador
+from .hilos import HiloFondo
 
 UN_DIA = 24 * 3600
 
 
-class _HiloBuscar(QThread):
+class _HiloBuscar(HiloFondo):
     listo = Signal(object, str)  # VersionNueva | None, error
 
     def run(self) -> None:
@@ -27,7 +28,7 @@ class _HiloBuscar(QThread):
             self.listo.emit(None, "No se pudo buscar actualizaciones.")
 
 
-class _HiloDescargar(QThread):
+class _HiloDescargar(HiloFondo):
     avance = Signal(int, int)
     listo = Signal(str, str)  # ruta, error
 
@@ -54,7 +55,7 @@ class GestorActualizaciones(QObject):
         self.ventana = ventana
         self.boton = boton
         self.prefs = prefs
-        self.hilo: QThread | None = None
+        self.hilo: HiloFondo | None = None
         self.disponible: actualizador.VersionNueva | None = None
         self.boton.clicked.connect(lambda: self.buscar(silencioso=False))
         actualizador.limpiar_descargas_viejas()
@@ -74,10 +75,13 @@ class GestorActualizaciones(QObject):
             self.boton.setText("⟳ Buscando…")
         self.hilo = _HiloBuscar()
         self.hilo.listo.connect(self._buscado)
+        self.hilo.finished.connect(self._hilo_terminado)
         self.hilo.start()
 
-    def _buscado(self, info, error: str) -> None:
+    def _hilo_terminado(self) -> None:
         self.hilo = None
+
+    def _buscado(self, info, error: str) -> None:
         self.boton.setEnabled(True)
         self.prefs.ultima_busqueda = time.time()
         self.prefs.guardar()
@@ -133,6 +137,7 @@ class GestorActualizaciones(QObject):
         self.hilo = hilo
         hilo.avance.connect(self._avance)
         hilo.listo.connect(self._descargado)
+        hilo.finished.connect(self._hilo_terminado)
         self.progreso.canceled.connect(hilo.cancelar.set)
         hilo.start()
         self.progreso.show()
@@ -143,7 +148,6 @@ class GestorActualizaciones(QObject):
             self.progreso.setLabelText(f"Descargando…  {hecho / 1048576:.0f} de {total / 1048576:.0f} MB")
 
     def _descargado(self, ruta: str, error: str) -> None:
-        self.hilo = None
         self.progreso.close()
         if error == "cancelado":
             return
@@ -156,6 +160,11 @@ class GestorActualizaciones(QObject):
                                 "en uno o dos minutos.")
         from pathlib import Path
 
+        if not self.ventana.close():
+            QMessageBox.information(self.ventana, "Actualizar",
+                                    "La actualización quedó descargada. Se instalará cuando cierres DJ Betonera.")
+            self._pendiente = Path(ruta)
+            QApplication.instance().aboutToQuit.connect(lambda: actualizador.instalar(self._pendiente))
+            return
         actualizador.instalar(Path(ruta))
-        self.ventana.close()
         QApplication.instance().quit()

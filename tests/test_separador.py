@@ -15,8 +15,10 @@ def test_todos_los_modos_tienen_nombres():
 
 def test_nombres_salida_en_espanol():
     nombres = s.nombres_salida(Path("Queen - Bohemian Rhapsody.opus"), s.MODOS["banda_4"])
-    assert nombres["drums"] == "Queen - Bohemian Rhapsody - Batería"
-    assert nombres["vocals"] == "Queen - Bohemian Rhapsody - Voz"
+    assert nombres["drums"] == "Batería" and nombres["vocals"] == "Voz"
+    assert s.clave_de_pista("Voz") == "vocals" and s.clave_de_pista("Mi tema - Batería") == "drums"
+    largo = "x" * 150
+    assert len(s.carpeta_salida_para(Path(largo + ".opus"), Path("C:/a")).name) <= 60
 
 
 def test_nombre_seguro_windows():
@@ -52,5 +54,5 @@ def test_separacion_real(tmp_path):
     fin = tarea.esperar()
     assert fin.tipo == "listo", fin.mensaje
     nombres = sorted(Path(a).name for a in fin.archivos)
-    assert nombres == ["prueba - Música sin voz.flac", "prueba - Voz.flac"]
+    assert nombres == ["Música sin voz.flac", "Voz.flac"]
     assert all(Path(a).stat().st_size > 1000 for a in fin.archivos)

@@ -178,7 +178,7 @@ def construir_opciones(carpeta: Path, formato: str, hooks: list, pp_hooks: list,
     opciones: dict = {
         # Mejor audio disponible; si el sitio no separa audio, el mejor archivo completo.
         "format": "bestaudio/best",
-        "outtmpl": str(carpeta / "%(title).150B.%(ext)s"),
+        "outtmpl": str(carpeta / "%(title).90B.%(ext)s"),  # nombres cortos: Windows limita las rutas
         "windowsfilenames": True,
         "noplaylist": not permitir_lista,
         "overwrites": False,
