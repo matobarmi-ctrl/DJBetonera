@@ -56,6 +56,9 @@ dividir, duplicar, eliminar. <b>Doble clic</b>: todas sus propiedades.</li>
 <li>Cuando te guste, <b>Exportar mezcla</b> la guarda en MP3, FLAC o WAV. Tu trabajo se guarda
 solo, y con <b>Guardar</b> puedes tener varias mezclas.</li>
 </ol>
+<h3>Modo tutorial 💡</h3>
+<p>Con el botón <b>💡 Tutorial</b> (arriba) encendido, deja el mouse quieto un momento sobre
+cualquier botón o zona y aparecerá una explicación breve. Haz clic en el mismo botón para apagarlo.</p>
 <h3>Atajos de teclado</h3>
 <ul>
 <li><b>Ctrl + 1 / 2 / 3</b>: cambiar de pestaña</li>
@@ -102,9 +105,14 @@ class VentanaPrincipal(QMainWindow):
         self.btn_mas.setToolTip("Agrandar la letra (Ctrl + más)")
         self.btn_tema = QPushButton()
         self.btn_tema.setToolTip("Cambiar entre fondo oscuro y claro")
+        self.btn_tutorial = QPushButton("💡 Tutorial")
+        self.btn_tutorial.setCheckable(True)
+        self.btn_tutorial.setChecked(self.prefs.tutorial)
+        self.btn_tutorial.setAccessibleName("Modo tutorial: explicaciones al dejar el mouse encima")
+        self.btn_tutorial.toggled.connect(self.alternar_tutorial)
         self.btn_ayuda = QPushButton("? Ayuda")
         self.btn_ayuda.setToolTip("Cómo usar DJ Betonera (F1)")
-        for b in (self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
+        for b in (self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
             b.setObjectName("botonCompacto")
             cabecera.addWidget(b)
         self.btn_menos.clicked.connect(lambda: self.cambiar_letra(-0.1))
@@ -138,6 +146,13 @@ class VentanaPrincipal(QMainWindow):
         QShortcut(QKeySequence("Ctrl+0"), self, activated=lambda: self.cambiar_letra(None))
         QShortcut(QKeySequence("F1"), self, activated=self.mostrar_ayuda)
 
+        from . import textos_ayuda
+        from .tutorial import FiltroTutorial
+
+        self.alternar_tutorial(self.prefs.tutorial)
+        self.filtro_tutorial = FiltroTutorial(self.prefs.tutorial)
+        QApplication.instance().installEventFilter(self.filtro_tutorial)
+        textos_ayuda.aplicar(self)
         self.aplicar_estilo()
         self.pestana_descargar.campo_enlace.setFocus()
 
@@ -176,6 +191,16 @@ class VentanaPrincipal(QMainWindow):
         self.btn_tema.setText("☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
         self.btn_tema.setAccessibleName(
             "Cambiar a fondo claro" if self.prefs.tema == "oscuro" else "Cambiar a fondo oscuro")
+
+    def alternar_tutorial(self, activo: bool) -> None:
+        self.prefs.tutorial = activo
+        self.prefs.guardar()
+        if hasattr(self, "filtro_tutorial"):
+            self.filtro_tutorial.activo = activo
+        self.btn_tutorial.setText("💡 Tutorial" if activo else "💡 Tutorial (apagado)")
+        from PySide6.QtWidgets import QToolTip
+
+        QToolTip.hideText()
 
     def cambiar_letra(self, delta: float | None) -> None:
         if delta is None:

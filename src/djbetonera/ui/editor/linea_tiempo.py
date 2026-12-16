@@ -199,12 +199,16 @@ class ClipItem(QGraphicsItem):
                     "fundido_entrada": Qt.PointingHandCursor, "fundido_salida": Qt.PointingHandCursor,
                     "mover": Qt.OpenHandCursor}
         self.setCursor(QCursor(cursores[zona]))
-        consejos = {"recortar_izq": "Arrastra para recortar el inicio",
-                    "recortar_der": "Arrastra para recortar el final",
-                    "fundido_entrada": "Arrastra para el fundido de entrada",
-                    "fundido_salida": "Arrastra para el fundido de salida",
-                    "mover": f"{self.clip.nombre} — arrastra para mover · clic derecho: opciones"}
-        self.setToolTip(consejos[zona])
+        consejos = {
+            "recortar_izq": ("Recortar el inicio", "Arrastra el borde hacia la derecha para que el clip empiece más tarde."),
+            "recortar_der": ("Recortar el final", "Arrastra el borde hacia la izquierda para que el clip termine antes."),
+            "fundido_entrada": ("Fundido de entrada", "Arrastra el cuadrito hacia la derecha para que el sonido entre de a poco."),
+            "fundido_salida": ("Fundido de salida", "Arrastra el cuadrito hacia la izquierda para que el sonido se vaya apagando."),
+            "mover": (self.clip.nombre, "Arrástralo para moverlo (también a otra pista). Clic derecho: efectos, versión, "
+                                        "dividir, duplicar. Doble clic: todas sus propiedades."),
+        }
+        titulo, texto = consejos[zona]
+        self.setToolTip(f"<table width='380'><tr><td><b>💡 {titulo}</b><br>{texto}</td></tr></table>")
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.RightButton:
@@ -642,6 +646,9 @@ class CabeceraPista(QFrame):
         fila2.addWidget(self.vol, 1)
         fila2.addWidget(self.lbl_vol)
         lay.addLayout(fila2)
+        from ..textos_ayuda import aplicar_cabecera_pista
+
+        aplicar_cabecera_pista(self)
 
     def _renombrar(self) -> None:
         self.editor.cambiar_pista(self.pista_id, "nombre", self.nombre.text().strip() or "Pista")

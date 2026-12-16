@@ -33,6 +33,9 @@ def main() -> int:
     from .ui.ventana import VentanaPrincipal
 
     app = QApplication(sys.argv)
+    from .ui.tutorial import EstiloTutorial
+
+    app.setStyle(EstiloTutorial())  # globos de ayuda con pausa y duración cómodas
     app.setApplicationName(NOMBRE_APP)
     app.setOrganizationName("DJBetonera")
     fuente = QFont("Segoe UI" if sys.platform == "win32" else app.font().family())

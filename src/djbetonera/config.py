@@ -128,6 +128,7 @@ class Preferencias:
     final_apoteosico: bool = True
     escala_letra: float = 1.25
     tema: str = "oscuro"
+    tutorial: bool = True
 
     @classmethod
     def ruta(cls) -> Path:

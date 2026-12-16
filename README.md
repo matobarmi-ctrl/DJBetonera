@@ -20,6 +20,7 @@ Accesibilidad:
 - Foco de teclado visible y textos accesibles para lector de pantalla.
 - Atajos: `Ctrl+1/2/3` para las pestañas, `Espacio` para escuchar, `S` para dividir, `Ctrl+D` para duplicar, `Supr` para eliminar, `Ctrl+Z/Y` para deshacer y rehacer, flechas para mover clips, `Ctrl+rueda` para el zoom, `Esc` para cancelar y `F1` para la ayuda.
 - Diseñado y probado para pantallas de 1366×768.
+- **Modo tutorial 💡**: si se deja el mouse quieto sobre cualquier botón, campo o zona, aparece una explicación breve con letra grande. Se apaga y enciende con un botón, y la preferencia queda guardada. Una prueba automática exige que todo control tenga su explicación.
 
 ## Instalar (para William)
 

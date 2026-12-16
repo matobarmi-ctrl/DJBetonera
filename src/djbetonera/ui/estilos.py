@@ -182,6 +182,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
 
     QLabel#reloj {{ color: {c['marca']}; background: {c['superficie']};
                     border: 2px solid {c['borde']}; border-radius: 8px; padding: 6px 12px; }}
+    QPushButton:checked {{ background: {c['marca']}; color: {c['fondo']}; border-color: {c['marca']}; }}
     QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.7)}px; padding: 4px 10px; }}
     QPushButton#botonPista {{ min-height: 0px; padding: 2px 4px; font-size: {pt * 0.85:.1f}pt; }}
     QPushButton#botonPista:checked {{ background: {c['marca']}; color: {c['fondo']}; border-color: {c['marca']}; }}
@@ -202,8 +203,8 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QMenu::item {{ padding: 8px 26px; }}
     QMenu::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
     QGraphicsView {{ border: 2px solid {c['borde']}; }}
-    QToolTip {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']};
-                padding: 6px; }}
+    QToolTip {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['marca']};
+                padding: 8px; font-size: {pt:.1f}pt; }}
     QScrollBar:vertical {{ width: {int(14 * escala)}px; background: {c['fondo']}; }}
     QScrollBar::handle:vertical {{ background: {c['borde']}; border-radius: 6px; min-height: 30px; }}
     """
