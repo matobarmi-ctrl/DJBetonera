@@ -48,3 +48,30 @@ def test_formato_desconocido(tmp_path: Path):
 ])
 def test_errores_en_espanol(msg, clave):
     assert clave in d._traducir_error(msg)
+
+
+@pytest.mark.parametrize("texto,es", [
+    ("https://youtu.be/x", True), ("youtu.be/abc", True), ("www.youtube.com/watch?v=1", True),
+    ("Sonora Dinamita Mi cucu", False), ("queen", False), ("los.del.rio macarena", False),
+])
+def test_es_enlace(texto, es):
+    assert d.es_enlace(texto) is es
+
+
+def test_interpretar_busqueda():
+    info = {"entries": [
+        {"id": "abc", "title": "Mi Cucu", "channel": "Sonora", "duration": 205, "url": "abc"},
+        {"id": "vivo", "title": "Radio 24/7", "live_status": "is_live", "url": "https://www.youtube.com/watch?v=vivo"},
+        {"title": "sin id ni url"},
+        None,
+        {"id": "def", "title": "Otra", "uploader": "Alguien", "webpage_url": "https://www.youtube.com/watch?v=def"},
+    ]}
+    r = d.interpretar_busqueda(info)
+    assert [x.titulo for x in r] == ["Mi Cucu", "Otra"]
+    assert r[0].url == "https://www.youtube.com/watch?v=abc" and r[0].texto() == "Mi Cucu  —  Sonora  (3:25)"
+    assert r[1].canal == "Alguien"
+
+
+def test_buscar_vacio():
+    with pytest.raises(d.ErrorDescarga):
+        d.buscar("   ")

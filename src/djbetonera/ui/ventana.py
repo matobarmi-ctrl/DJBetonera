@@ -29,8 +29,10 @@ AYUDA = """
 <h2>Cómo usar DJ Betonera</h2>
 <h3>1. Descargar una canción</h3>
 <ol>
-<li>En el navegador, abre la canción en YouTube y copia el enlace de la barra de direcciones.</li>
-<li>En la pestaña <b>Descargar</b>, presiona <b>Pegar enlace</b> y luego <b>Descargar</b>.</li>
+<li>En la pestaña <b>Descargar</b>, escribe el nombre de la canción o del artista y presiona
+<b>Enter</b> (o <b>Buscar</b>). Elige un resultado y presiona <b>Descargar la elegida</b>.</li>
+<li>También puedes copiar el enlace desde el navegador, pegarlo con <b>Pegar enlace</b>
+y presionar <b>Descargar</b>.</li>
 <li>La canción aparece en la lista. Puedes escucharla o mandarla a separar.</li>
 </ol>
 <h3>2. Separar pistas</h3>

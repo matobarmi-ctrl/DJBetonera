@@ -50,6 +50,22 @@ class HiloDescarga(QThread):
             self.fallo.emit("Ocurrió un error inesperado al descargar. Inténtalo de nuevo.")
 
 
+class HiloBusqueda(QThread):
+    listo = Signal(list, str)
+
+    def __init__(self, texto: str):
+        super().__init__()
+        self.texto = texto
+
+    def run(self) -> None:
+        try:
+            self.listo.emit(descargador.buscar(self.texto), "")
+        except descargador.ErrorDescarga as e:
+            self.listo.emit([], str(e))
+        except Exception:  # noqa: BLE001
+            self.listo.emit([], "No se pudo buscar. Revisa la conexión a internet.")
+
+
 class PestanaDescargar(QWidget):
     separar_cancion = Signal(str)  # ruta del archivo a separar
     mezclar_cancion = Signal(str)  # ruta del archivo a agregar a la mezcla
@@ -68,20 +84,43 @@ class PestanaDescargar(QWidget):
         lay.setContentsMargins(24, 24, 24, 24)
         lay.setSpacing(14)
 
-        lbl_enlace = etiqueta("&Enlace de la canción (YouTube u otro sitio):", "seccion")
+        lbl_enlace = etiqueta("&Nombre o enlace de la canción:", "seccion")
         self.campo_enlace = QLineEdit()
-        self.campo_enlace.setPlaceholderText("Ejemplo: https://www.youtube.com/watch?v=…")
-        self.campo_enlace.setAccessibleName("Enlace de la canción")
+        self.campo_enlace.setPlaceholderText("Escribe, por ejemplo: Sonora Dinamita Mi Cucu   (o pega un enlace)")
+        self.campo_enlace.setAccessibleName("Nombre o enlace de la canción")
         self.campo_enlace.setClearButtonEnabled(True)
-        self.campo_enlace.returnPressed.connect(self.iniciar)
+        self.campo_enlace.returnPressed.connect(self.accion_principal)
+        self.hilo_busqueda: HiloBusqueda | None = None
         lbl_enlace.setBuddy(self.campo_enlace)
 
         self.btn_pegar = QPushButton("&Pegar enlace")
         self.btn_pegar.setToolTip("Pega lo que copiaste en el navegador (Ctrl+V)")
         self.btn_pegar.clicked.connect(self._pegar)
+        self.btn_buscar = QPushButton("🔍 &Buscar")
+        self.btn_buscar.clicked.connect(self.buscar)
         fila = QHBoxLayout()
         fila.addWidget(self.campo_enlace, 1)
+        fila.addWidget(self.btn_buscar)
         fila.addWidget(self.btn_pegar)
+        self.lbl_resultados = etiqueta("Resultados en YouTube (doble clic para descargar):", "seccion")
+        self.resultados = QListWidget()
+        self.resultados.setAccessibleName("Resultados de la búsqueda en YouTube")
+        self.resultados.setMaximumHeight(230)
+        self.resultados.itemDoubleClicked.connect(lambda _: self._descargar_resultado())
+        self.resultados.itemSelectionChanged.connect(self._resultado_elegido)
+        self.btn_bajar_resultado = QPushButton("⬇  Descargar la elegida")
+        self.btn_bajar_resultado.clicked.connect(self._descargar_resultado)
+        self.btn_cerrar_resultados = QPushButton("Cerrar resultados")
+        self.btn_cerrar_resultados.clicked.connect(lambda: self._mostrar_resultados(False))
+        fila_res = QHBoxLayout()
+        fila_res.addWidget(self.btn_bajar_resultado, 1)
+        fila_res.addWidget(self.btn_cerrar_resultados)
+        self._caja_resultados = QWidget()
+        lay_res = QVBoxLayout(self._caja_resultados)
+        lay_res.setContentsMargins(0, 0, 0, 0)
+        lay_res.addWidget(self.lbl_resultados)
+        lay_res.addWidget(self.resultados)
+        lay_res.addLayout(fila_res)
 
         lbl_formato = etiqueta("&Formato:", "seccion")
         self.combo_formato = QComboBox()
@@ -114,7 +153,7 @@ class PestanaDescargar(QWidget):
         self.btn_descargar = QPushButton("⬇  &Descargar")
         self.btn_descargar.setObjectName("principal")
         self.btn_descargar.setAccessibleName("Descargar canción")
-        self.btn_descargar.clicked.connect(self.iniciar)
+        self.btn_descargar.clicked.connect(self.accion_principal)
         self.btn_cancelar = QPushButton("Cancelar")
         self.btn_cancelar.setEnabled(False)
         self.btn_cancelar.clicked.connect(self.cancelar)
@@ -150,6 +189,7 @@ class PestanaDescargar(QWidget):
         for w in (lbl_enlace,):
             lay.addWidget(w)
         lay.addLayout(fila)
+        lay.addWidget(self._caja_resultados)
         lay.addWidget(lbl_formato)
         lay.addWidget(self.combo_formato)
         lay.addWidget(self.lbl_detalle)
@@ -168,6 +208,7 @@ class PestanaDescargar(QWidget):
         self._mostrar_carpeta()
         self._cargar_existentes()
         self._seleccion_cambiada()
+        self._mostrar_resultados(False)
 
     # ---------- acciones ----------
     def _pegar(self) -> None:
@@ -279,11 +320,75 @@ class PestanaDescargar(QWidget):
             destino = Path(self.prefs.carpeta_descargas)
         abrir_en_explorador(destino)
 
-    def iniciar(self) -> None:
+    # ---------- búsqueda por nombre ----------
+    def accion_principal(self) -> None:
+        """Enter o «Descargar»: si es un enlace lo descarga; si es un nombre, lo busca."""
+        texto = self.campo_enlace.text().strip()
+        if texto and not descargador.es_enlace(texto):
+            self.buscar()
+        else:
+            self.iniciar()
+
+    def buscar(self) -> None:
+        texto = self.campo_enlace.text().strip()
+        if self.hilo_busqueda is not None or self.hilo is not None:
+            return
+        if not texto:
+            poner_estado(self.lbl_estado, "Escribe el nombre de la canción o del artista.", "error")
+            self.campo_enlace.setFocus()
+            return
+        if descargador.es_enlace(texto):
+            self.iniciar()
+            return
+        self.hilo_busqueda = HiloBusqueda(texto)
+        self.hilo_busqueda.listo.connect(self._resultados_listos)
+        self.btn_buscar.setEnabled(False)
+        self.barra.setRange(0, 0)
+        poner_estado(self.lbl_estado, f"Buscando «{texto}» en YouTube…")
+        self.hilo_busqueda.start()
+
+    def _resultados_listos(self, resultados: list, error: str) -> None:
+        self.hilo_busqueda = None
+        self.btn_buscar.setEnabled(True)
+        self.barra.setRange(0, 100)
+        self.barra.setValue(0)
+        if error:
+            poner_estado(self.lbl_estado, f"✖ {error}", "error")
+            return
+        self.resultados.clear()
+        for r in resultados:
+            item = QListWidgetItem(r.texto())
+            item.setData(256, r.url)
+            item.setToolTip(r.url)
+            self.resultados.addItem(item)
+        if not resultados:
+            poner_estado(self.lbl_estado, "No se encontraron canciones con ese nombre. Prueba con otras palabras.",
+                         "error")
+            self._mostrar_resultados(False)
+            return
+        self._mostrar_resultados(True)
+        self.resultados.setCurrentRow(0)
+        self.resultados.setFocus()
+        poner_estado(self.lbl_estado, f"Se encontraron {len(resultados)} resultados. Elige uno y presiona "
+                                      "«Descargar la elegida» (o doble clic).")
+
+    def _mostrar_resultados(self, visible: bool) -> None:
+        self._caja_resultados.setVisible(visible)
+        self._resultado_elegido()
+
+    def _resultado_elegido(self) -> None:
+        self.btn_bajar_resultado.setEnabled(self.resultados.currentItem() is not None and self.hilo is None)
+
+    def _descargar_resultado(self) -> None:
+        item = self.resultados.currentItem()
+        if item is not None and self.hilo is None:
+            self.iniciar(item.data(256))
+
+    def iniciar(self, url: str | None = None) -> None:
         if self.hilo is not None:
             return
         try:
-            enlace = descargador.validar_enlace(self.campo_enlace.text())
+            enlace = descargador.validar_enlace(url or self.campo_enlace.text())
         except descargador.ErrorDescarga as e:
             poner_estado(self.lbl_estado, str(e), "error")
             self.campo_enlace.setFocus()
@@ -325,7 +430,8 @@ class PestanaDescargar(QWidget):
         self.lista.setCurrentRow(0)
         nombre = Path(rutas[0]).stem if len(rutas) == 1 else f"{len(rutas)} canciones"
         poner_estado(self.lbl_estado, f"✔ Listo: {nombre}", "exito")
-        self.campo_enlace.clear()
+        if not self._caja_resultados.isVisible():
+            self.campo_enlace.clear()
         self.lista.setFocus()
 
     def _al_fallar(self, mensaje: str) -> None:
@@ -348,4 +454,6 @@ class PestanaDescargar(QWidget):
         self.campo_enlace.setReadOnly(si)
         self.combo_formato.setEnabled(not si)
         self.combo_genero.setEnabled(not si)
+        self.btn_buscar.setEnabled(not si)
+        self._resultado_elegido()
         self.btn_carpeta.setEnabled(not si)

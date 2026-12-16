@@ -62,3 +62,14 @@ def test_tutorial_se_apaga_y_enciende(ventana):
     ventana.btn_tutorial.setChecked(True)
     assert ventana.filtro_tutorial.eventFilter(boton, evento) is False  # se muestra
     assert ventana.prefs.tutorial is True
+
+
+def test_bienvenida_solo_la_primera_vez(ventana, monkeypatch):
+    from djbetonera.ui import bienvenida
+
+    vistas = []
+    monkeypatch.setattr(bienvenida.Bienvenida, "exec", lambda self: vistas.append(1))
+    ventana.prefs.bienvenida_vista = False
+    bienvenida.mostrar_si_corresponde(ventana, ventana.prefs)
+    bienvenida.mostrar_si_corresponde(ventana, ventana.prefs)
+    assert vistas == [1] and ventana.prefs.bienvenida_vista

@@ -64,6 +64,76 @@ def validar_enlace(texto: str) -> str:
     return enlace
 
 
+@dataclass
+class Resultado:
+    titulo: str
+    canal: str
+    duracion: float | None  # segundos
+    url: str
+    vistas: int | None = None
+
+    def texto(self) -> str:
+        dur = ""
+        if self.duracion:
+            h, resto = divmod(int(self.duracion), 3600)
+            m, seg = divmod(resto, 60)
+            dur = f"  ({h}:{m:02d}:{seg:02d})" if h else f"  ({m}:{seg:02d})"
+        canal = f"  —  {self.canal}" if self.canal else ""
+        return f"{self.titulo}{canal}{dur}"
+
+
+def es_enlace(texto: str) -> bool:
+    """¿Lo escrito es un enlace (y no el nombre de una canción para buscar)?"""
+    t = (texto or "").strip().strip('"').strip("'")
+    if re.match(r"^https?://", t, re.IGNORECASE):
+        return True
+    return " " not in t and bool(re.match(r"^[\w-]+(\.[\w-]+)+(/\S*)?$", t))
+
+
+def interpretar_busqueda(info: dict) -> list[Resultado]:
+    resultados = []
+    for e in (info or {}).get("entries") or []:
+        if not e:
+            continue
+        vid = e.get("id")
+        url = e.get("webpage_url") or e.get("url") or ""
+        if not url.startswith("http") and vid:
+            url = f"https://www.youtube.com/watch?v={vid}"
+        if not url.startswith("http"):
+            continue
+        if e.get("live_status") in ("is_live", "is_upcoming"):
+            continue  # transmisiones en vivo: no se pueden descargar como canción
+        resultados.append(Resultado(
+            titulo=(e.get("title") or "Sin título").strip(),
+            canal=(e.get("channel") or e.get("uploader") or "").strip(),
+            duracion=e.get("duration"),
+            url=url,
+            vistas=e.get("view_count")))
+    return resultados
+
+
+def buscar(texto: str, cantidad: int = 12) -> list[Resultado]:
+    """Busca en YouTube por nombre (sin descargar nada)."""
+    import yt_dlp
+
+    consulta = (texto or "").strip()
+    if not consulta:
+        raise ErrorDescarga("Escribe el nombre de la canción o del artista.")
+    opciones = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True,
+                "socket_timeout": 20, "remote_components": []}
+    deno = config.buscar_binario("deno")
+    if deno:
+        opciones["js_runtimes"] = {"deno": {"path": deno}}
+    try:
+        with yt_dlp.YoutubeDL(opciones) as ydl:
+            info = ydl.extract_info(f"ytsearch{cantidad}:{consulta}", download=False)
+    except yt_dlp.utils.DownloadError as e:
+        raise ErrorDescarga(_traducir_error(str(e))) from e
+    except OSError as e:
+        raise ErrorDescarga(_traducir_error(str(e))) from e
+    return interpretar_busqueda(info)
+
+
 def _traducir_error(mensaje: str) -> str:
     m = mensaje.lower()
     reglas = [

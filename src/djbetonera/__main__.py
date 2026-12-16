@@ -51,6 +51,11 @@ def main() -> int:
 
     ventana = VentanaPrincipal()
     ventana.show()
+    from PySide6.QtCore import QTimer
+
+    from .ui.bienvenida import mostrar_si_corresponde
+
+    QTimer.singleShot(400, lambda: mostrar_si_corresponde(ventana, ventana.prefs))
     return app.exec()
 
 

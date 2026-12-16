@@ -131,6 +131,7 @@ class Preferencias:
     tutorial: bool = True
     buscar_actualizaciones: bool = True
     ultima_busqueda: float = 0.0
+    bienvenida_vista: bool = False
 
     @classmethod
     def ruta(cls) -> Path:

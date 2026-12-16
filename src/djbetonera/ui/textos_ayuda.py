@@ -31,8 +31,16 @@ def aplicar(v: "VentanaPrincipal") -> None:
 
     # ----------------------------------------------------------- descargar
     d = v.pestana_descargar
-    ayuda(d.campo_enlace, "Enlace de la canción",
-          "Pega aquí la dirección de la canción (por ejemplo de YouTube). Después presiona Enter o «Descargar».")
+    ayuda(d.campo_enlace, "Nombre o enlace",
+          "Escribe el nombre de la canción o del artista y presiona Enter para buscarla en YouTube. "
+          "También puedes pegar un enlace directo y se descargará.")
+    ayuda(d.btn_buscar, "Buscar en YouTube",
+          "Busca canciones con las palabras que escribiste y muestra una lista para elegir cuál descargar.")
+    ayuda(d.resultados, "Resultados de la búsqueda",
+          "Canciones encontradas, con su canal y duración. Doble clic en una para descargarla.")
+    ayuda(d.btn_bajar_resultado, "Descargar la elegida",
+          "Descarga el resultado marcado con el formato y el género elegidos abajo.")
+    ayuda(d.btn_cerrar_resultados, "Cerrar resultados", "Oculta la lista de resultados.")
     ayuda(d.btn_pegar, "Pegar enlace",
           "Pone en el cuadro lo último que copiaste. En el navegador, copia la dirección de la canción y luego presiona aquí.")
     ayuda(d.combo_formato, "Formato del archivo",
@@ -41,7 +49,8 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(d.combo_genero, "Género",
           "La canción se guarda en una carpeta con este nombre, para tenerlas ordenadas. Puedes escribir un género nuevo.")
     ayuda(d.btn_carpeta, "Cambiar carpeta", "Elige en qué carpeta del computador se guardan las canciones descargadas.")
-    ayuda(d.btn_descargar, "Descargar", "Baja la canción del enlace. Verás el avance en la barra de abajo.")
+    ayuda(d.btn_descargar, "Descargar",
+          "Si pegaste un enlace, baja esa canción. Si escribiste un nombre, primero la busca para que elijas.")
     ayuda(d.btn_cancelar, "Cancelar", "Detiene la descarga en curso. Atajo: Esc.")
     ayuda(d.lista, "Canciones descargadas",
           "Aquí aparecen tus canciones, con su género entre corchetes. Elige una para escucharla, separarla o mezclarla.")

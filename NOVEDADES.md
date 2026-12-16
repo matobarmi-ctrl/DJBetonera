@@ -1,5 +1,14 @@
 # Novedades de DJ Betonera
 
+## 0.5.0
+- **Buscar por nombre**: escribe la canción o el artista y elige entre los resultados de YouTube, sin copiar enlaces.
+- **Editor**: corregir el tempo de una canción (o marcarlo con la tecla T) y moverle el pulso si queda a destiempo.
+- **Tono** por clip, para subir o bajar una canción en semitonos sin cambiar su velocidad.
+- **🥁 Metrónomo** al escuchar, para comprobar de oído que todo va al ritmo.
+- **Pistas para Audition**: exporta cada pista como WAV, ya sincronizadas (menú «📁 Mezcla»).
+- Si algo falla, se guarda un informe y la app sigue funcionando.
+- Bienvenida de cumpleaños 🎉.
+
 ## 0.4.1
 - Corrección: el botón **⟳ Actualizar** ahora reconoce bien las versiones publicadas.
 
