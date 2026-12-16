@@ -14,6 +14,7 @@ import hashlib
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable
@@ -90,6 +91,10 @@ class Motor:
         self._procesados: "OrderedDict[str, np.ndarray]" = OrderedDict()
         self._candado = threading.Lock()
         self.carpeta_separadas = ""
+        # quién prepara las canciones: en la app, un proceso aparte (servidor.py); en pruebas, aquí mismo
+        from .preparacion import preparar_a_disco
+
+        self.preparador = lambda *a: preparar_a_disco(*a)
 
     # ------------------------------------------------------------ claves
     def clave_fuente(self, c: Clip, bpm: float) -> str:
@@ -123,7 +128,7 @@ class Motor:
     def picos(self, c: Clip, bpm: float) -> np.ndarray | None:
         return self._picos.get(self.clave_fuente(c, bpm))
 
-    def preparar(self, c: Clip, bpm: float, carpeta_separadas: str = "") -> np.ndarray:
+    def preparar(self, c: Clip, bpm: float, carpeta_separadas: str = "", avisar=None) -> np.ndarray:
         """Carga (y si es canción, ajusta al tempo) la fuente del clip. Puede tardar: llamar
         desde un hilo de trabajo, nunca desde la interfaz."""
         clave = self.clave_fuente(c, bpm)
@@ -132,23 +137,19 @@ class Motor:
         ruta = carpeta_cache() / f"{clave}.npy"
         ruta_picos = carpeta_cache() / f"{clave}.picos.npy"
         if ruta.exists() and ruta_picos.exists():
-            try:
-                datos = np.load(ruta, mmap_mode="r")
-                picos = np.load(ruta_picos)
-            except (OSError, ValueError):
-                datos = None
+            datos = self._abrir_cache(ruta, ruta_picos, clave)
             if datos is not None:
-                with self._candado:
-                    self._fuentes[clave], self._picos[clave] = datos, picos
                 return datos
 
         if c.tipo == "cancion":
+            # Por trozos y directo a disco: memoria fija aunque la canción dure una hora.
             elemento = SimpleNamespace(archivo=c.archivo, version=c.version, nombre=c.nombre)
-            original = mz.cargar_version(elemento, carpeta_separadas)
-            a = int(round(c.primer_compas * SR))
-            tramo = original[:, a:]
-            datos = mz.ajustar_tempo(tramo, c.bpm_fuente or bpm, bpm, c.tono)
-            datos = mz.nivelar(np.ascontiguousarray(datos, dtype=np.float32))
+            archivos = [str(a) for a in mz.archivos_version(elemento, carpeta_separadas or self.carpeta_separadas)]
+            self.preparador(archivos, c.primer_compas, c.bpm_fuente or bpm, bpm, c.tono, str(ruta), avisar)
+            datos = self._abrir_cache(ruta, ruta_picos, clave)
+            if datos is None:
+                raise OSError("No se pudo preparar la canción (¿disco lleno?).")
+            return datos
         else:
             datos = audio.cargar(c.archivo)
             if c.tono:
@@ -161,6 +162,21 @@ class Motor:
             datos = np.load(ruta, mmap_mode="r")
         except OSError:
             pass  # sin disco para caché: se queda en memoria
+        with self._candado:
+            self._fuentes[clave], self._picos[clave] = datos, picos
+        return datos
+
+    def _abrir_cache(self, ruta: Path, ruta_picos: Path, clave: str) -> np.ndarray | None:
+        from .preparacion import leer_largo
+
+        try:
+            datos = np.load(ruta, mmap_mode="r")
+            picos = np.load(ruta_picos)
+        except (OSError, ValueError):
+            return None
+        largo = leer_largo(ruta)
+        if largo is not None and largo < datos.shape[1]:
+            datos = datos[:, :largo]  # vista: no copia nada
         with self._candado:
             self._fuentes[clave], self._picos[clave] = datos, picos
         return datos
@@ -319,14 +335,35 @@ def exportar(s: Sesion, motor: Motor, ruta: Path | str, formato: str,
     entradas = motor.entradas(s)
     if not entradas:
         raise ValueError("No hay nada que exportar: agrega clips a las pistas.")
+    from pedalboard import Compressor, Limiter, Pedalboard
+
     total = max(e.inicio + e.largo for e in entradas) + int(0.5 * SR)
-    mezcla = np.zeros((2, total), np.float32)
-    bloque = SR * 10
-    for pos in range(0, total, bloque):
-        n = min(bloque, total - pos)
-        mezcla[:, pos:pos + n] = mezclar_bloque(entradas, pos, n)
-        avisar(80 * (pos + n) / total, "Mezclando…")
-    avisar(85, "Masterizando (nivel y limitador)…")
-    mezcla = mz.masterizar(mezcla)
-    avisar(95, "Guardando…")
-    return audio.guardar(mezcla, ruta, formato)
+    # Mismo sonido que mezclador.masterizar, pero de a trozos: la memoria no crece con el largo de
+    # la mezcla. 1.ª pasada: mezclar + compresor + limitador a un archivo temporal (y medir el pico).
+    # 2.ª pasada: ajustar el nivel final y codificar con FFmpeg.
+    cadena = Pedalboard([Compressor(threshold_db=-16, ratio=2.0, attack_ms=15, release_ms=250),
+                         Limiter(threshold_db=-1.0, release_ms=120)])
+    temporal = carpeta_cache() / f"exportando-{os.getpid()}.npy"
+    tmp = np.lib.format.open_memmap(temporal, mode="w+", dtype=np.float32, shape=(2, total))
+    try:
+        bloque = SR * 10
+        pico = 0.0
+        for pos in range(0, total, bloque):
+            n = min(bloque, total - pos)
+            y = cadena(np.ascontiguousarray(mezclar_bloque(entradas, pos, n), dtype=np.float32), SR, reset=False)
+            tmp[:, pos:pos + n] = y
+            pico = max(pico, float(np.abs(y).max()))
+            avisar(75 * (pos + n) / total, "Mezclando y masterizando…")
+        ganancia = np.float32(min(1.0, 0.891 / (pico or 1.0)))
+        with audio.EscritorPorBloques(ruta, formato) as f:
+            for pos in range(0, total, bloque):
+                f.escribir(tmp[:, pos:pos + bloque] * ganancia)
+                avisar(75 + 25 * min(total, pos + bloque) / total, "Guardando…")
+        return Path(ruta)
+    finally:
+        tmp._mmap.close()
+        del tmp
+        try:
+            temporal.unlink()
+        except OSError:
+            pass

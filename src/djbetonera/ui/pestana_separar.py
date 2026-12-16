@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from .. import separador
 from ..config import Preferencias
 from .componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from .mensajes import Animador
 
 FILTRO_AUDIO = "Audio (" + " ".join(f"*{e}" for e in sorted(separador.EXTENSIONES_AUDIO)) + ")"
 
@@ -151,6 +152,10 @@ class PestanaSeparar(QWidget):
         self.lbl_estado = etiqueta("Elige una canción para empezar.", "estado")
         lay.addWidget(self.barra)
         lay.addWidget(self.lbl_estado)
+        self.lbl_animo = etiqueta("", "detalle")
+        self.lbl_animo.setStyleSheet("font-style: italic;")
+        self.animo = Animador(self.lbl_animo)
+        lay.addWidget(self.lbl_animo)
 
         lay.addWidget(etiqueta("Pistas obtenidas:", "seccion"))
         self.lista = QListWidget()
@@ -228,6 +233,7 @@ class PestanaSeparar(QWidget):
         self.lista.clear()
         poner_estado(self.lbl_estado, "Preparando… (la primera vez de cada modo descarga el modelo)")
         self._actualizar_botones()
+        self.animo.iniciar("separar")
         self.temporizador.start()
 
     def cancelar(self) -> None:
@@ -276,6 +282,7 @@ class PestanaSeparar(QWidget):
 
     def _fin(self) -> None:
         self.temporizador.stop()
+        self.animo.parar()
         self.tarea = None
         self._ultimo_mensaje = ""
         self._actualizar_botones()

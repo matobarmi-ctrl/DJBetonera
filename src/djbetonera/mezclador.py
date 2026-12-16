@@ -121,13 +121,14 @@ def versiones_disponibles(archivo: Path | str, carpeta_separadas: Path | str) ->
     return disp
 
 
-def cargar_version(e: Elemento, carpeta_separadas: str) -> np.ndarray:
+def archivos_version(e: Elemento, carpeta_separadas: str) -> list[Path]:
+    """Archivos que forman una versión (se suman): la canción, o sus pistas separadas."""
     if e.version == "completa":
-        return audio.cargar(e.archivo)
+        return [Path(e.archivo)]
     p = pistas_separadas(e.archivo, carpeta_separadas)
     if e.version == "sin_voz":
         if "instrumental" in p:
-            return audio.cargar(p["instrumental"])
+            return [p["instrumental"]]
         claves = [k for k in ("drums", "bass", "other", "guitar", "piano") if k in p]
     elif e.version == "solo_voz":
         claves = ["vocals"]
@@ -137,7 +138,11 @@ def cargar_version(e: Elemento, carpeta_separadas: str) -> np.ndarray:
         raise ErrorParaUsuario(f"Versión desconocida: {e.version}")
     if not claves or any(k not in p for k in claves):
         raise ErrorParaUsuario(f"«{e.nombre}» no tiene esa versión. Sepárala primero en la pestaña 2.")
-    partes = [audio.cargar(p[k]) for k in claves]
+    return [p[k] for k in claves]
+
+
+def cargar_version(e: Elemento, carpeta_separadas: str) -> np.ndarray:
+    partes = [audio.cargar(a) for a in archivos_version(e, carpeta_separadas)]
     n = min(x.shape[1] for x in partes)
     return sum(x[:, :n] for x in partes)
 

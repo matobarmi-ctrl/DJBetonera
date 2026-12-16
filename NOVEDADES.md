@@ -1,5 +1,16 @@
 # Novedades de DJ Betonera
 
+## 0.6.0
+- **Canciones largas y FLAC sin trabarse**: ahora se preparan de a trozos de 20 segundos, directo al disco.
+  La memoria usada es la misma para una canción de 3 minutos que para una de 1 hora
+  (antes, una de 20 minutos llegaba a usar más de 2 GB y el PC se pegaba).
+- Detectar el ritmo de una canción larga es 3 veces más rápido (solo se analizan los primeros 4 minutos).
+- **Exportar** mezclas largas también va de a trozos: usa muy poca memoria y suena igual.
+- Barra de avance con porcentaje por canción («Preparando «X»: 45 %») y **mensajes amables**
+  mientras se trabaja («Estamos trabajando, mezclando para ti… 🎧»), también al buscar, descargar y separar.
+- **💬 Ideas**: nueva ventana para escribir qué mejorar, qué falló o qué te gustó. Se guarda en el PC
+  y, si pones un correo, se envía con un clic para revisarlo en las próximas versiones.
+
 ## 0.5.1
 - **🔊 Sonido**: volumen general arriba y elección de la salida (parlantes, audífonos, equipo de audio), con botón para probar.
 - **Arrastrar más fácil**: arrastra una canción desde la lista de Descargar hasta la pestaña «③ Editor de mezcla» (se abre sola) y suéltala en la pista que quieras.

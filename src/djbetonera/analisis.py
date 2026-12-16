@@ -26,6 +26,7 @@ from . import audio, config
 SR_ANALISIS = 22050
 HOP = 256
 RANGO_BPM = (78.0, 165.0)
+VENTANA_ANALISIS_S = 240.0  # se analizan los primeros 4 minutos
 CORRECCION_S = 0.011  # el flujo espectral detecta el golpe ~1 cuadro antes (medido en tests)
 
 
@@ -160,8 +161,11 @@ def analizar(ruta: Path | str, usar_cache: bool = True) -> Analisis:
     ruta = Path(ruta)
     if usar_cache and (a := leer_cache(ruta)) is not None:
         return a
-    mono = audio.cargar(ruta, sr=SR_ANALISIS, mono=True)[0]
+    # Solo los primeros minutos: bastan para el tempo y el primer compás, y así una canción
+    # de una hora no ocupa gigas de memoria (antes: 2,3 GB con una de 20 minutos).
+    mono = audio.cargar(ruta, sr=SR_ANALISIS, mono=True, largo=VENTANA_ANALISIS_S)[0]
     a = analizar_audio(mono)
+    a.duracion = round(max(a.duracion, audio.duracion(ruta)), 3)
     guardar_cache(ruta, a)
     return a
 

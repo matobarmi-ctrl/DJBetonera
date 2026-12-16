@@ -127,9 +127,13 @@ class VentanaPrincipal(QMainWindow):
         self.btn_actualizar = QPushButton("⟳ Actualizar")
         self.btn_actualizar.setCheckable(True)
         self.btn_actualizar.setAccessibleName("Buscar una versión nueva de DJ Betonera")
+        self.btn_ideas = QPushButton("💬 Ideas")
+        self.btn_ideas.setAccessibleName("Ideas y recomendaciones para mejorar la aplicación")
+        self.btn_ideas.clicked.connect(self.mostrar_recomendaciones)
         self.btn_ayuda = QPushButton("? Ayuda")
         self.btn_ayuda.setToolTip("Cómo usar DJ Betonera (F1)")
-        for b in (self.btn_actualizar, self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
+        for b in (self.btn_actualizar, self.btn_ideas, self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema,
+                  self.btn_ayuda):
             b.setObjectName("botonCompacto")
             cabecera.addWidget(b)
         self.btn_menos.clicked.connect(lambda: self.cambiar_letra(-0.1))
@@ -241,6 +245,11 @@ class VentanaPrincipal(QMainWindow):
         self.prefs.tema = "claro" if self.prefs.tema == "oscuro" else "oscuro"
         self.prefs.guardar()
         self.aplicar_estilo()
+
+    def mostrar_recomendaciones(self) -> None:
+        from .recomendaciones import VentanaRecomendaciones
+
+        VentanaRecomendaciones(self.prefs, self).exec()
 
     def mostrar_ayuda(self) -> None:
         caja = QMessageBox(self)

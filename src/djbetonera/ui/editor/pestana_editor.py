@@ -41,6 +41,7 @@ from ...editor.motor import Motor, exportar
 from ...editor.reproduccion import Reproduccion
 from ...editor.sesion import EXTENSION, Clip, Sesion
 from ..componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from ..mensajes import Animador
 from ..hilos import HiloFondo
 from ..estilos import TEMAS
 from .biblioteca import Biblioteca
@@ -70,6 +71,7 @@ def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
 class Trabajador(HiloFondo):
     """Hilo de fondo: prepara audio, analiza ritmo y exporta, sin congelar la interfaz."""
     hecho = Signal(str, object)
+    progreso = Signal(str, float)  # nombre del clip, porcentaje
 
     def __init__(self):
         super().__init__()
@@ -132,6 +134,7 @@ class PestanaEditor(QWidget):
         self.sesion.carpeta_separadas = prefs.carpeta_separadas
         self.trabajador = Trabajador()
         self.trabajador.hecho.connect(self._trabajo_hecho)
+        self.trabajador.progreso.connect(self._progreso_preparado)
         self.trabajador.start()
         self.temporizador = QTimer(self)
         self.temporizador.setInterval(33)
@@ -272,7 +275,11 @@ class PestanaEditor(QWidget):
         self.barra.setTextVisible(False)
         self.barra.setMaximumWidth(260)
         self.barra.setVisible(False)
+        self.lbl_animo = etiqueta("", "detalle")
+        self.lbl_animo.setStyleSheet("font-style: italic;")
+        self.animo = Animador(self.lbl_animo)
         e.addWidget(self.lbl_estado, 1)
+        e.addWidget(self.lbl_animo)
         e.addWidget(self.barra)
         lay.addLayout(e)
 
@@ -537,7 +544,13 @@ class PestanaEditor(QWidget):
 
     def _preparar_uno(self, c: Clip, bpm: float, huella: str):
         try:
-            self.motor.preparar(c, bpm, self.prefs.carpeta_separadas)
+            def avisar(p: float, _m: str = "") -> None:
+                try:
+                    self.trabajador.progreso.emit(c.nombre, float(p))
+                except RuntimeError:
+                    pass  # la ventana se cerró
+
+            self.motor.preparar(c, bpm, self.prefs.carpeta_separadas, avisar)
             self.motor.preparar_efecto(c, bpm)
             return c.id, huella, ""
         except Exception as e:  # noqa: BLE001 - se informa por clip
@@ -554,8 +567,25 @@ class PestanaEditor(QWidget):
         if self.pendientes:
             poner_estado(self.lbl_estado, f"Preparando {len(self.pendientes)} clip(s) al tempo base… "
                                           "Puedes seguir trabajando.")
-        elif self.lbl_estado.text().startswith("Preparando"):
-            poner_estado(self.lbl_estado, "✔ Todo listo para escuchar.", "exito")
+            if not self.trabajador.ocupado_en("exportado"):
+                self.animo.iniciar("preparar")
+        else:
+            if not self.barra.isVisible() or self.barra.maximum() == 100:
+                self.barra.setVisible(False)
+            if self.animo.activo and not self.trabajador.ocupado_en("exportado"):
+                self.animo.parar()
+            if self.lbl_estado.text().startswith("Preparando"):
+                poner_estado(self.lbl_estado, "✔ Todo listo para escuchar.", "exito")
+
+    def _progreso_preparado(self, nombre: str, porcentaje: float) -> None:
+        if not self.pendientes or self.trabajador.ocupado_en("exportado"):
+            return
+        self.barra.setRange(0, 100)
+        self.barra.setValue(int(porcentaje))
+        self.barra.setVisible(porcentaje < 100)
+        resto = len(self.pendientes) - 1
+        extra = f" (y {resto} más en espera)" if resto > 0 else ""
+        poner_estado(self.lbl_estado, f"Preparando «{nombre[:40]}»: {int(porcentaje)} %{extra}")
 
     def _trabajo_hecho(self, tipo: str, resultado) -> None:
         estado, dato = resultado
@@ -585,6 +615,7 @@ class PestanaEditor(QWidget):
             self._recibir_armado(estado, dato)
         elif tipo == "exportado":
             self.barra.setVisible(False)
+            self.animo.parar()
             if estado == "ok":
                 poner_estado(self.lbl_estado, f"✔ Mezcla exportada: {Path(dato).name}", "exito")
                 r = QMessageBox.question(self, "Mezcla lista", f"Se guardó «{Path(dato).name}».\n\n"
@@ -1111,6 +1142,7 @@ class PestanaEditor(QWidget):
         copia = Sesion.desde_json(self.sesion.a_json())
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
+        self.animo.iniciar("exportar")
         poner_estado(self.lbl_estado, "Exportando la mezcla…")
         self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato)))
 
@@ -1126,6 +1158,7 @@ class PestanaEditor(QWidget):
         copia = Sesion.desde_json(self.sesion.a_json())
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
+        self.animo.iniciar("exportar")
         poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…")
         from ...editor.motor import exportar_pistas
 

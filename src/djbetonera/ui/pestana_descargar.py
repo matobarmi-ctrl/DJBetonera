@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .. import descargador
 from ..config import GENEROS_INICIALES, Preferencias
 from .componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
+from .mensajes import Animador
 from .hilos import HiloFondo
 
 
@@ -225,6 +226,10 @@ class PestanaDescargar(QWidget):
         lay.addLayout(fila_botones)
         lay.addWidget(self.barra)
         lay.addWidget(self.lbl_estado)
+        self.lbl_animo = etiqueta("", "detalle")
+        self.lbl_animo.setStyleSheet("font-style: italic;")
+        self.animo = Animador(self.lbl_animo)
+        lay.addWidget(self.lbl_animo)
         lay.addWidget(lbl_lista)
         lay.addWidget(self.lista, 1)
         lay.addLayout(fila_lista)
@@ -372,11 +377,14 @@ class PestanaDescargar(QWidget):
         self.btn_buscar.setEnabled(False)
         self.barra.setRange(0, 0)
         poner_estado(self.lbl_estado, f"Buscando «{texto}» en YouTube…")
+        self.animo.iniciar("buscar")
         self.hilo_busqueda.start()
 
     def _busqueda_terminada(self) -> None:
         self.hilo_busqueda = None
         self.btn_buscar.setEnabled(self.hilo is None)
+        if self.hilo is None:
+            self.animo.parar()
 
     def _resultados_listos(self, resultados: list, error: str) -> None:
         self.barra.setRange(0, 100)
@@ -432,6 +440,7 @@ class PestanaDescargar(QWidget):
         self._ocupado(True)
         self.barra.setRange(0, 0)
         poner_estado(self.lbl_estado, "Conectando…")
+        self.animo.iniciar("descargar")
         self.hilo.start()
 
     def cancelar(self) -> None:
@@ -476,6 +485,7 @@ class PestanaDescargar(QWidget):
     def _limpiar_hilo(self) -> None:
         self.hilo = None
         self._ocupado(False)
+        self.animo.parar()
 
     def _ocupado(self, si: bool) -> None:
         self.btn_descargar.setEnabled(not si)
