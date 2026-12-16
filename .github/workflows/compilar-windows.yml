@@ -79,17 +79,44 @@ jobs:
       - name: Crear instalador
         shell: pwsh
         run: |
-          $env:DJB_VERSION = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.3.1-dev" }
+          $env:DJB_VERSION = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.4.0-dev" }
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" instalador/DJBetonera.iss
+
+      - name: Huella SHA-256 del instalador
+        shell: pwsh
+        run: |
+          Get-ChildItem salida/*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+            Write-Output "$h  $($_.Name)"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
           name: DJBetonera-Instalador
-          path: salida/*.exe
+          path: salida/*
+
+      - name: Revisar que la etiqueta coincide con la versión de la app
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path src/djbetonera/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "La etiqueta $env:GITHUB_REF_NAME no coincide con __version__ = $v" }
+
+      - name: Notas de la versión
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $notas = Get-Content NOVEDADES.md -Raw -Encoding utf8
+          $bloque = ($notas -split '(?m)^## ')[1]
+          ("## " + $bloque).Trim() | Out-File -Encoding utf8 salida/notas.md
 
       - name: Publicar versión
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: salida/*.exe
+          body_path: salida/notas.md
+          files: |
+            salida/*.exe
+            salida/*.exe.sha256

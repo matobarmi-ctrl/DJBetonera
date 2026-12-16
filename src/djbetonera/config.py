@@ -129,6 +129,8 @@ class Preferencias:
     escala_letra: float = 1.25
     tema: str = "oscuro"
     tutorial: bool = True
+    buscar_actualizaciones: bool = True
+    ultima_busqueda: float = 0.0
 
     @classmethod
     def ruta(cls) -> Path:

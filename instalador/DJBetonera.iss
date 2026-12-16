@@ -1,7 +1,7 @@
 ; Instalador de DJ Betonera (Inno Setup 6). Lo compila GitHub Actions.
 #define AppVersion GetEnv("DJB_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.4.0"
 #endif
 
 [Setup]
@@ -19,6 +19,8 @@ UninstallDisplayIcon={app}\DJBetonera.exe
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -37,3 +39,5 @@ Name: "{autodesktop}\DJ Betonera"; Filename: "{app}\DJBetonera.exe"; Tasks: escr
 
 [Run]
 Filename: "{app}\DJBetonera.exe"; Description: "Abrir DJ Betonera ahora"; Flags: nowait postinstall skipifsilent
+; Actualización automática (instalación silenciosa): volver a abrir la app al terminar
+Filename: "{app}\DJBetonera.exe"; Flags: nowait postinstall skipifnotsilent

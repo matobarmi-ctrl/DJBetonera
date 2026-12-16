@@ -15,6 +15,9 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(v.btn_menos, "Achicar la letra", "Hace más chica toda la letra de la aplicación. Atajo: Ctrl y la tecla menos.")
     ayuda(v.btn_mas, "Agrandar la letra", "Hace más grande toda la letra de la aplicación. Atajo: Ctrl y la tecla más.")
     ayuda(v.btn_tema, "Fondo claro u oscuro", "Cambia los colores de la pantalla. Usa el que te canse menos la vista.")
+    ayuda(v.btn_actualizar, "Buscar actualización",
+          "Revisa si hay una versión nueva de DJ Betonera. Si la hay, la descarga, comprueba que esté sana y la "
+          "instala sola. Tus canciones y mezclas no se tocan.")
     ayuda(v.btn_ayuda, "Ayuda", "Abre las instrucciones paso a paso y la lista de atajos de teclado. Atajo: F1.")
     ayuda(v.btn_tutorial, "Modo tutorial",
           "Cuando está encendido, al dejar el mouse quieto sobre algo aparece una explicación como esta. "

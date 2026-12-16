@@ -56,6 +56,10 @@ dividir, duplicar, eliminar. <b>Doble clic</b>: todas sus propiedades.</li>
 <li>Cuando te guste, <b>Exportar mezcla</b> la guarda en MP3, FLAC o WAV. Tu trabajo se guarda
 solo, y con <b>Guardar</b> puedes tener varias mezclas.</li>
 </ol>
+<h3>Actualizaciones ⟳</h3>
+<p>El botón <b>⟳ Actualizar</b> busca si hay una versión nueva y, si la hay, la descarga, la verifica
+y la instala sola, sin tocar tus canciones ni mezclas. Una vez al día también lo revisa sin
+molestar: si hay algo nuevo, el botón cambia a «¡Nueva versión!».</p>
 <h3>Modo tutorial 💡</h3>
 <p>Con el botón <b>💡 Tutorial</b> (arriba) encendido, deja el mouse quieto un momento sobre
 cualquier botón o zona y aparecerá una explicación breve. Haz clic en el mismo botón para apagarlo.</p>
@@ -110,9 +114,12 @@ class VentanaPrincipal(QMainWindow):
         self.btn_tutorial.setChecked(self.prefs.tutorial)
         self.btn_tutorial.setAccessibleName("Modo tutorial: explicaciones al dejar el mouse encima")
         self.btn_tutorial.toggled.connect(self.alternar_tutorial)
+        self.btn_actualizar = QPushButton("⟳ Actualizar")
+        self.btn_actualizar.setCheckable(True)
+        self.btn_actualizar.setAccessibleName("Buscar una versión nueva de DJ Betonera")
         self.btn_ayuda = QPushButton("? Ayuda")
         self.btn_ayuda.setToolTip("Cómo usar DJ Betonera (F1)")
-        for b in (self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
+        for b in (self.btn_actualizar, self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema, self.btn_ayuda):
             b.setObjectName("botonCompacto")
             cabecera.addWidget(b)
         self.btn_menos.clicked.connect(lambda: self.cambiar_letra(-0.1))
@@ -153,6 +160,9 @@ class VentanaPrincipal(QMainWindow):
         self.filtro_tutorial = FiltroTutorial(self.prefs.tutorial)
         QApplication.instance().installEventFilter(self.filtro_tutorial)
         textos_ayuda.aplicar(self)
+        from .actualizacion import GestorActualizaciones
+
+        self.actualizaciones = GestorActualizaciones(self, self.btn_actualizar, self.prefs)
         self.aplicar_estilo()
         self.pestana_descargar.campo_enlace.setFocus()
 
