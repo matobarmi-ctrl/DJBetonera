@@ -88,6 +88,7 @@ jobs:
           $nueva = if ($LASTEXITCODE -eq 0) { "no" } else { "si" }
           "publicar=$nueva" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
           Write-Output "Versión $v · publicar: $nueva"
+          exit 0  # «gh release view» falla a propósito cuando la versión aún no existe
 
       - name: Crear instalador
         shell: pwsh
