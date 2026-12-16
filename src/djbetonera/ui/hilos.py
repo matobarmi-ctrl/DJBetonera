@@ -27,6 +27,10 @@ class HiloFondo(QObject):
     def _correr(self) -> None:
         try:
             self.run()
+        except RuntimeError as e:
+            if "deleted" not in str(e):  # la ventana se cerró mientras trabajaba: no es un error
+                raise
+            return
         finally:
             try:
                 self.finished.emit()

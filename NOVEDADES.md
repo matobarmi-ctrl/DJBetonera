@@ -1,5 +1,11 @@
 # Novedades de DJ Betonera
 
+## 0.5.1
+- **🔊 Sonido**: volumen general arriba y elección de la salida (parlantes, audífonos, equipo de audio), con botón para probar.
+- **Arrastrar más fácil**: arrastra una canción desde la lista de Descargar hasta la pestaña «③ Editor de mezcla» (se abre sola) y suéltala en la pista que quieras.
+- Al arrastrar, la pista de destino se ilumina y una línea muestra dónde caerá la canción.
+- Clic derecho en la Biblioteca: «Agregar a la pista» sin necesidad de arrastrar. Los géneros se ven abiertos.
+
 ## 0.5.0
 - **Buscar por nombre**: escribe la canción o el artista y elige entre los resultados de YouTube, sin copiar enlaces.
 - **Editor**: corregir el tempo de una canción (o marcarlo con la tecla T) y moverle el pulso si queda a destiempo.

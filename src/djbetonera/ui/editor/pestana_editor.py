@@ -295,6 +295,8 @@ class PestanaEditor(QWidget):
         self.vista.soltado.connect(self.soltar)
         self.vista.buscar.connect(self.buscar)
         self.biblioteca.agregar.connect(self._agregar_desde_biblioteca)
+        self.biblioteca.pistas_disponibles = lambda: [(p.id, p.nombre) for p in self.sesion.pistas]
+        self.biblioteca.agregar_en_pista.connect(self._agregar_en_pista)
 
         ctx = Qt.WidgetWithChildrenShortcut
         QShortcut(QKeySequence("Space"), self, context=ctx, activated=self.alternar_reproduccion)
@@ -608,6 +610,15 @@ class PestanaEditor(QWidget):
             self.agregar_pista()
             pista = self.sesion.pistas[0].id
         self.soltar(datos, self.cabezal_pulsos, pista)
+
+    def _agregar_en_pista(self, datos: list[dict], pista_id: int) -> None:
+        """Desde el menú de la biblioteca: al final de lo que ya hay en esa pista."""
+        if pista_id == -1:
+            self.guardar_historial()
+            self.agregar_pista()
+            pista_id = self.sesion.pistas[-1].id
+        fin = max((c.fin_pulsos(self.sesion.bpm) for c in self.sesion.clips if c.pista == pista_id), default=0.0)
+        self.soltar(datos, self.vista.imantar(fin) if self.vista.unidad_iman else fin, pista_id)
 
     def soltar(self, datos: list[dict], pulso: float, pista_id: int) -> None:
         poner_estado(self.lbl_estado, "Detectando el ritmo…")

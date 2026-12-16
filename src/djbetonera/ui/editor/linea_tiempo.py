@@ -491,14 +491,62 @@ class VistaPistas(QGraphicsView):
             super().keyPressEvent(e)
 
     # ------------------------------------------------------- arrastrar
+    def _destino(self, punto) -> tuple[int, float]:
+        pos = self.mapToScene(punto)
+        fila = max(0, min(int(pos.y() // ALTO_PISTA), len(self.editor.sesion.pistas)))
+        return fila, self.imantar(self.pulso_en(pos.x()))
+
     def dragEnterEvent(self, e) -> None:  # noqa: N802
         if e.mimeData().hasFormat(MIME) or e.mimeData().hasUrls():
             e.acceptProposedAction()
+            self.destino_arrastre = self._destino(e.position().toPoint())
+            self.viewport().update()
+        else:
+            e.ignore()
 
     def dragMoveEvent(self, e) -> None:  # noqa: N802
+        if not (e.mimeData().hasFormat(MIME) or e.mimeData().hasUrls()):
+            e.ignore()
+            return
         e.acceptProposedAction()
+        destino = self._destino(e.position().toPoint())
+        if destino != getattr(self, "destino_arrastre", None):
+            self.destino_arrastre = destino
+            self.viewport().update()
+
+    def dragLeaveEvent(self, e) -> None:  # noqa: N802
+        self.destino_arrastre = None
+        self.viewport().update()
+
+    def drawForeground(self, p: QPainter, rect: QRectF) -> None:  # noqa: N802
+        """Mientras se arrastra: la pista de destino se ilumina y una línea marca dónde cae."""
+        destino = getattr(self, "destino_arrastre", None)
+        if not destino:
+            return
+        fila, pulso = destino
+        tema = self.editor.colores
+        marca = QColor(tema["marca"])
+        relleno = QColor(marca)
+        relleno.setAlpha(45)
+        y = fila * ALTO_PISTA
+        p.fillRect(QRectF(rect.left(), y, rect.width(), ALTO_PISTA), relleno)
+        p.setPen(QPen(marca, 3))
+        x = pulso * self.px_pulso
+        p.drawLine(QPointF(x, y), QPointF(x, y + ALTO_PISTA))
+        s = self.editor.sesion
+        texto = (f"Soltar en «{s.pistas[fila].nombre}», compás {int(pulso // 4) + 1}" if fila < len(s.pistas)
+                 else "Soltar aquí para crear una pista nueva")
+        p.setPen(QColor(tema["texto"]))
+        ancho = p.fontMetrics().horizontalAdvance(texto) + 12
+        visible = self.mapToScene(self.viewport().rect()).boundingRect()
+        if x + 8 + ancho > visible.right():  # cerca del borde derecho: el aviso va a la izquierda de la línea
+            p.drawText(QRectF(x - 8 - ancho, y + 4, ancho, 20), Qt.AlignRight | Qt.AlignVCenter, texto)
+        else:
+            p.drawText(QRectF(x + 8, y + 4, ancho, 20), Qt.AlignLeft | Qt.AlignVCenter, texto)
 
     def dropEvent(self, e) -> None:  # noqa: N802
+        self.destino_arrastre = None
+        self.viewport().update()
         pos = self.mapToScene(e.position().toPoint())
         s = self.editor.sesion
         fila = int(pos.y() // ALTO_PISTA)

@@ -132,6 +132,9 @@ class Preferencias:
     buscar_actualizaciones: bool = True
     ultima_busqueda: float = 0.0
     bienvenida_vista: bool = False
+    salida_audio: str = ""  # nombre de la salida elegida; "" = la predeterminada de Windows
+    volumen: int = 80  # 0–100
+    silencio: bool = False
 
     @classmethod
     def ruta(cls) -> Path:

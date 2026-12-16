@@ -51,6 +51,27 @@ class HiloDescarga(HiloFondo):
             self.fallo.emit("Ocurrió un error inesperado al descargar. Inténtalo de nuevo.")
 
 
+class ListaArrastrable(QListWidget):
+    """Lista de canciones que se pueden arrastrar al Editor de mezcla."""
+
+    def mimeData(self, items):  # noqa: N802
+        import json
+
+        from PySide6.QtCore import QMimeData
+
+        from .editor.linea_tiempo import MIME
+
+        datos = [{"archivo": i.data(256), "tipo": "cancion"} for i in items if i.data(256)]
+        mime = QMimeData()
+        mime.setData(MIME, json.dumps(datos).encode("utf-8"))
+        return mime
+
+    def mimeTypes(self):  # noqa: N802
+        from .editor.linea_tiempo import MIME
+
+        return [MIME]
+
+
 class HiloBusqueda(HiloFondo):
     listo = Signal(list, str)
 
@@ -170,7 +191,11 @@ class PestanaDescargar(QWidget):
         self.lbl_estado = etiqueta("Pega un enlace y presiona Descargar.", "estado")
 
         lbl_lista = etiqueta("Canciones descargadas:", "seccion")
-        self.lista = QListWidget()
+        self.lista = ListaArrastrable()
+        self.lista.setDragEnabled(True)
+        from PySide6.QtWidgets import QAbstractItemView
+
+        self.lista.setDragDropMode(QAbstractItemView.DragOnly)
         self.lista.setAccessibleName("Canciones descargadas")
         self.lista.itemSelectionChanged.connect(self._seleccion_cambiada)
         self.lista.itemDoubleClicked.connect(lambda _: self._escuchar())

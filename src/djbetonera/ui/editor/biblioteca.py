@@ -43,6 +43,7 @@ class ArbolAudio(QTreeWidget):
 
 class Biblioteca(QWidget):
     agregar = Signal(list)  # [{archivo, tipo}] para poner en el cabezal
+    agregar_en_pista = Signal(list, int)  # [{archivo, tipo}], id de pista (-1 = pista nueva)
 
     def __init__(self, prefs, reproductor: Reproductor):
         super().__init__()
@@ -65,6 +66,9 @@ class Biblioteca(QWidget):
         self.arbol.setDragDropMode(QAbstractItemView.DragOnly)
         self.arbol.itemDoubleClicked.connect(lambda it, _c: self._escuchar(it))
         self.arbol.itemSelectionChanged.connect(self._actualizar_botones)
+        self.arbol.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.arbol.customContextMenuRequested.connect(self._menu)
+        self.pistas_disponibles = lambda: []  # el editor la reemplaza: [(id, nombre)]
         lay.addWidget(self.arbol, 1)
         fila = QHBoxLayout()
         self.btn_escuchar = QPushButton("▶ Escuchar")
@@ -137,6 +141,7 @@ class Biblioteca(QWidget):
                     g.addChild(sg)
                     for p in archivos:
                         self._hoja(sg, p, "cancion")
+                    sg.setExpanded(True)  # que se vean las canciones sin abrir carpetas
         g.setExpanded(True)
         # 2) pistas separadas
         g2 = self._grupo("✂ Pistas separadas")
@@ -190,6 +195,24 @@ class Biblioteca(QWidget):
 
     def seleccion_canciones(self) -> list[str]:
         return [d["archivo"] for d in self._seleccion() if d["tipo"] == "cancion"]
+
+    def _menu(self, punto) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        item = self.arbol.itemAt(punto)
+        if item is None or not item.data(0, ROL_ARCHIVO):
+            return
+        if not item.isSelected():
+            self.arbol.setCurrentItem(item)
+        datos = self._seleccion()
+        menu = QMenu(self)
+        menu.addAction("▶ Escuchar", lambda: self._escuchar(item))
+        sub = menu.addMenu("＋ Agregar a la pista")
+        for pid, nombre in self.pistas_disponibles():
+            sub.addAction(nombre, lambda _=False, p=pid: self.agregar_en_pista.emit(datos, p))
+        sub.addSeparator()
+        sub.addAction("Una pista nueva", lambda: self.agregar_en_pista.emit(datos, -1))
+        menu.exec(self.arbol.viewport().mapToGlobal(punto))
 
     def _agregar_seleccion(self) -> None:
         datos = self._seleccion()

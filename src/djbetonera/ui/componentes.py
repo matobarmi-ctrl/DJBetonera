@@ -66,6 +66,30 @@ class Reproductor(QObject):
         self._jugador = None
         self._salida = None
         self.actual = ""
+        self._ganancia = 0.64
+        self._nombre_salida = ""
+
+    def set_volumen(self, ganancia: float) -> None:
+        """Ganancia lineal 0–1 (ya convertida desde el porcentaje del deslizador)."""
+        self._ganancia = max(0.0, min(1.0, ganancia))
+        if self._salida is not None:
+            self._salida.setVolume(self._ganancia)
+
+    def set_dispositivo(self, nombre: str) -> None:
+        self._nombre_salida = nombre or ""
+        if self._salida is not None:
+            self._aplicar_dispositivo()
+
+    def _aplicar_dispositivo(self) -> None:
+        from PySide6.QtMultimedia import QMediaDevices
+
+        elegido = QMediaDevices.defaultAudioOutput()
+        if self._nombre_salida:
+            for d in QMediaDevices.audioOutputs():
+                if d.description() == self._nombre_salida:
+                    elegido = d
+                    break
+        self._salida.setDevice(elegido)
 
     def _asegurar(self) -> bool:
         if self._jugador is not None:
@@ -76,7 +100,8 @@ class Reproductor(QObject):
             return False
         self._jugador = QMediaPlayer(self)
         self._salida = QAudioOutput(self)
-        self._salida.setVolume(0.9)
+        self._salida.setVolume(self._ganancia)
+        self._aplicar_dispositivo()
         self._jugador.setAudioOutput(self._salida)
         self._jugador.mediaStatusChanged.connect(self._al_cambiar_estado)
         return True

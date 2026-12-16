@@ -66,6 +66,10 @@ solo, y con <b>Guardar</b> puedes tener varias mezclas.</li>
 <p>El botón <b>⟳ Actualizar</b> busca si hay una versión nueva y, si la hay, la descarga, la verifica
 y la instala sola, sin tocar tus canciones ni mezclas. Una vez al día también lo revisa sin
 molestar: si hay algo nuevo, el botón cambia a «¡Nueva versión!».</p>
+<h3>Sonido 🔊</h3>
+<p>Arriba está el <b>volumen general</b> de la app. Con el botón 🔊 eliges <b>por dónde suena</b>
+(parlantes, audífonos o equipo de audio), puedes silenciar todo y <b>probar el sonido</b>.
+El volumen no cambia las mezclas que exportas.</p>
 <h3>Modo tutorial 💡</h3>
 <p>Con el botón <b>💡 Tutorial</b> (arriba) encendido, deja el mouse quieto un momento sobre
 cualquier botón o zona y aparecerá una explicación breve. Haz clic en el mismo botón para apagarlo.</p>
@@ -143,6 +147,9 @@ class VentanaPrincipal(QMainWindow):
         self.pestana_mezclar = PestanaEditor(self.prefs, self.reproductor)
         self.pestanas.addTab(self.pestana_mezclar, "③  Editor de mezcla")
         self.pestanas.currentChanged.connect(self._pestana_cambiada)
+        # al arrastrar una canción sobre «③ Editor de mezcla», la pestaña se abre sola
+        self.pestanas.tabBar().setChangeCurrentOnDrag(True)
+        self.pestanas.tabBar().setAcceptDrops(True)
         lay.addWidget(self.pestanas, 1)
         lay.addWidget(etiqueta(f"{DEDICATORIA}   ·   versión {__version__}", "pie"))
         self.setCentralWidget(central)
@@ -169,6 +176,10 @@ class VentanaPrincipal(QMainWindow):
         from .actualizacion import GestorActualizaciones
 
         self.actualizaciones = GestorActualizaciones(self, self.btn_actualizar, self.prefs)
+        from .sonido import ControlSonido
+
+        self.sonido = ControlSonido(self.prefs, self.reproductor, self.pestana_mezclar.reproduccion)
+        cabecera.insertWidget(1, self.sonido)  # justo a la derecha del título
         self.aplicar_estilo()
         self.pestana_descargar.campo_enlace.setFocus()
 

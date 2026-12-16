@@ -53,7 +53,9 @@ def aplicar(v: "VentanaPrincipal") -> None:
           "Si pegaste un enlace, baja esa canción. Si escribiste un nombre, primero la busca para que elijas.")
     ayuda(d.btn_cancelar, "Cancelar", "Detiene la descarga en curso. Atajo: Esc.")
     ayuda(d.lista, "Canciones descargadas",
-          "Aquí aparecen tus canciones, con su género entre corchetes. Elige una para escucharla, separarla o mezclarla.")
+          "Aquí aparecen tus canciones, con su género entre corchetes. Elige una para escucharla, separarla o "
+          "mezclarla. También puedes arrastrarla hasta la pestaña «③ Editor de mezcla»: se abre sola y la sueltas "
+          "en la pista que quieras.")
     ayuda(d.btn_escuchar, "Escuchar", "Reproduce la canción elegida. Presiona de nuevo para detenerla.")
     ayuda(d.btn_separar, "Separar pistas", "Lleva la canción elegida a la pestaña 2 para separar su voz e instrumentos.")
     ayuda(d.btn_mezclar, "Agregar a la mezcla", "Pone la canción elegida al final de tu mezcla, en el Editor (pestaña 3).")
@@ -114,7 +116,8 @@ def aplicar(v: "VentanaPrincipal") -> None:
     b = e.biblioteca
     ayuda(b.buscador, "Buscar", "Escribe parte de un nombre (por ejemplo «bocina» o «salsa») para encontrarlo rápido.")
     ayuda(b.arbol, "Biblioteca",
-          "Arrastra cualquier elemento a una pista de la derecha. Doble clic para escucharlo. Con Ctrl eliges varios.")
+          "Arrastra cualquier elemento a una pista de la derecha: la pista se ilumina donde caerá. Clic derecho: "
+          "«Agregar a la pista». Doble clic para escucharlo. Con Ctrl eliges varios.")
     ayuda(b.btn_escuchar, "Escuchar", "Reproduce el elemento elegido, para probarlo antes de usarlo.")
     ayuda(b.btn_agregar, "Poner en la pista",
           "Coloca lo elegido en el cabezal rojo, en la pista del clip seleccionado (o en la primera). Atajo: Enter.")
