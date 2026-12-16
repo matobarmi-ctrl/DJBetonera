@@ -81,3 +81,19 @@ def test_cancelar(servidor, tmp_path, monkeypatch):
     ev.set()
     with pytest.raises(a.Cancelado):
         a.descargar(_info(url, hashlib.sha256(contenido).hexdigest()), cancelar=ev, carpeta=tmp_path / "d")
+
+
+def test_release_real_de_github():
+    """Datos reales de la Release v0.4.0 (GitHub escribe el repo con mayúsculas)."""
+    import json
+    from pathlib import Path
+
+    datos = json.loads((Path(__file__).parent / "datos" / "release_v0.4.0.json").read_text(encoding="utf-8"))
+    info = a.interpretar_release(datos)
+    assert info is not None, "el actualizador no reconoce el instalador de la Release real"
+    assert info.version == "0.4.0" and info.nombre_archivo.endswith(".exe")
+    assert info.sha256 and len(info.sha256) == 64
+    assert info.url_sha256 and info.url_sha256.endswith(".sha256")
+    assert info.tamano > 100 * 1024 * 1024
+    otro = json.loads(json.dumps(datos).replace("matobarmi-ctrl/DJBetonera", "intruso/DJBetonera"))
+    assert a.interpretar_release(otro) is None

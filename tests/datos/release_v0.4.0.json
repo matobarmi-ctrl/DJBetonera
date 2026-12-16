@@ -1,0 +1,18 @@
+{
+ "tag_name": "v0.4.0",
+ "body": "## 0.4.0\r\n- Botón **⟳ Actualizar**: busca versiones nuevas, las descarga, verifica que estén sanas y las instala solo.\r\n- Una vez al día revisa sin molestar; si hay algo nuevo, el botón avisa con «¡Nueva versión!».\r\n",
+ "assets": [
+  {
+   "name": "DJBetonera-Instalador-0.4.0.exe",
+   "browser_download_url": "https://github.com/matobarmi-ctrl/DJBetonera/releases/download/v0.4.0/DJBetonera-Instalador-0.4.0.exe",
+   "size": 571059906,
+   "digest": "sha256:8b5be5d3a7c09306ef270d75acf93a3e39149c8b64b7006f9bb67a5a0de3e521"
+  },
+  {
+   "name": "DJBetonera-Instalador-0.4.0.exe.sha256",
+   "browser_download_url": "https://github.com/matobarmi-ctrl/DJBetonera/releases/download/v0.4.0/DJBetonera-Instalador-0.4.0.exe.sha256",
+   "size": 99,
+   "digest": "sha256:1373551df2e4d6a0fce6febf6831001a17f2b1e84a14343deaa7a9b1cab94b0f"
+  }
+ ]
+}

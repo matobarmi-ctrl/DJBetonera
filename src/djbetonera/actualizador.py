@@ -25,7 +25,7 @@ from typing import Callable
 
 from . import __version__, config
 
-REPOSITORIO = "matobarmi-ctrl/djbetonera"
+REPOSITORIO = "matobarmi-ctrl/DJBetonera"
 API = "https://api.github.com/repos/{repo}/releases/latest"
 TIEMPO_ESPERA = 20
 
@@ -65,10 +65,11 @@ def _pedir(url: str, aceptar: str = "application/vnd.github+json"):
 
 
 def interpretar_release(datos: dict, repo: str = REPOSITORIO) -> VersionNueva | None:
-    prefijo = f"https://github.com/{repo}/releases/download/"
+    # GitHub no distingue mayúsculas en el nombre del repositorio (djbetonera = DJBetonera).
+    prefijo = f"https://github.com/{repo}/releases/download/".lower()
     activos = datos.get("assets") or []
     exe = next((a for a in activos if a.get("name", "").lower().endswith(".exe")
-                and a.get("browser_download_url", "").startswith(prefijo)), None)
+                and a.get("browser_download_url", "").lower().startswith(prefijo)), None)
     if exe is None:
         return None
     huella = None
@@ -101,7 +102,9 @@ def buscar(repo: str = REPOSITORIO) -> VersionNueva | None:
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise ErrorActualizacion("No se pudo conectar a internet para buscar actualizaciones.") from e
     info = interpretar_release(datos, repo)
-    if info is None or not es_mas_nueva(info.version):
+    if info is None:
+        raise ErrorActualizacion("La versión publicada no trae un instalador válido.")
+    if not es_mas_nueva(info.version):
         return None
     return info
 

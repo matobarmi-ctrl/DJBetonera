@@ -1,5 +1,8 @@
 # Novedades de DJ Betonera
 
+## 0.4.1
+- Corrección: el botón **⟳ Actualizar** ahora reconoce bien las versiones publicadas.
+
 ## 0.4.0
 - Botón **⟳ Actualizar**: busca versiones nuevas, las descarga, verifica que estén sanas y las instala solo.
 - Una vez al día revisa sin molestar; si hay algo nuevo, el botón avisa con «¡Nueva versión!».

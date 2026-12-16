@@ -1,7 +1,7 @@
 ; Instalador de DJ Betonera (Inno Setup 6). Lo compila GitHub Actions.
 #define AppVersion GetEnv("DJB_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.4.1"
 #endif
 
 [Setup]
