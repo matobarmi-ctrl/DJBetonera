@@ -24,7 +24,7 @@ Accesibilidad:
 
 ## Instalar (para William)
 
-1. Ir a **Actions → Compilar para Windows** (o a **Releases**) y descargar `DJBetonera-Instalador-….exe`.
+1. Ir a **Releases** y descargar `DJBetonera-Instalador-….exe` (la primera vez; después basta el botón **⟳ Actualizar**).
 2. Abrirlo y seguir los pasos. No necesita permisos de administrador y crea un acceso directo en el escritorio.
 3. La música queda en `E:\DJ Betonera\` (se elige automáticamente el disco con más espacio libre).
 
@@ -71,6 +71,13 @@ Los tiempos se midieron en un entorno de 2 núcleos sin GPU. En el PC de William
 - [ ] Más efectos en vivo por pista (ecualizador de 3 bandas).
 - [ ] Detección de tonalidad para sugerir canciones que combinan.
 - [ ] Mezcla en vivo con dos platos, o exportar `.stem.mp4` para Mixxx 2.6.
+
+## Publicar una versión nueva
+
+1. Cambia `__version__` en `src/djbetonera/__init__.py` (por ejemplo, a `0.4.1`).
+2. Agrega arriba en `NOVEDADES.md` una sección `## 0.4.1` con los cambios, en lenguaje simple: es lo que verá William.
+3. Sube los cambios a `main`. GitHub Actions compila, prueba, revisa el `.exe` con `--diagnostico` y publica la Release con el instalador y su huella `.sha256`.
+4. En el PC de William, el botón **⟳ Actualizar** la encuentra, la descarga, verifica la huella y la instala sola.
 
 ## Desarrollo
 
