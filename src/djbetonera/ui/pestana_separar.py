@@ -257,6 +257,10 @@ class PestanaSeparar(QWidget):
                 self.lista.setFocus()
                 return
             if av.tipo == "error":
+                if av.archivos:
+                    import logging
+
+                    logging.getLogger("djbetonera").error("Separación falló: %s", " | ".join(av.archivos))
                 self._fin()
                 self.barra.setRange(0, 100)
                 self.barra.setValue(0)

@@ -91,10 +91,9 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(e.btn_pista, "Agregar pista", "Suma una pista vacía abajo, para poner más canciones o efectos encima.")
     ayuda(e.btn_deshacer, "Deshacer", "Vuelve atrás el último cambio. Puedes deshacer muchas veces. Atajo: Ctrl+Z.")
     ayuda(e.btn_rehacer, "Rehacer", "Vuelve a aplicar lo que deshiciste. Atajo: Ctrl+Y.")
-    ayuda(e.btn_nueva, "Mezcla nueva", "Empieza desde cero. La mezcla actual se puede recuperar con Deshacer.")
-    ayuda(e.btn_abrir, "Abrir mezcla", "Abre una mezcla que guardaste antes para seguir trabajándola.")
-    ayuda(e.btn_guardar, "Guardar mezcla",
-          "Guarda la mezcla con un nombre para seguirla otro día. Igual se guarda sola mientras trabajas. Atajo: Ctrl+S.")
+    ayuda(e.btn_archivo, "Menú de la mezcla",
+          "Empezar una mezcla nueva, abrir una guardada, guardarla con un nombre (Ctrl+S) o exportar cada pista "
+          "por separado para Audition. La mezcla también se guarda sola mientras trabajas.")
     ayuda(e.btn_exportar, "Exportar mezcla",
           "Crea el archivo final de audio (MP3, FLAC o WAV) con todo mezclado, listo para escuchar donde quieras. Atajo: Ctrl+E.")
     ayuda(e.vista, "Línea de tiempo",
@@ -119,6 +118,21 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(e.p_efecto, "Efecto", "Eco a tempo, reverberación de sala grande o sonido de radio antigua, solo para este clip.")
     ayuda(e.p_version, "Versión",
           "Usa la canción completa, sin voz, solo la voz o solo el ritmo. Requiere haberla separado en la pestaña 2.")
+    ayuda(e.p_tono, "Tono",
+          "Sube o baja el tono del clip en semitonos sin cambiar su velocidad. Útil para que dos canciones "
+          "combinen mejor, o para voces más graves o agudas.")
+    ayuda(e.p_bpm, "Tempo original",
+          "El tempo que la app detectó en la canción. Si la canción queda «a destiempo», corrígelo aquí o "
+          "márcalo con la tecla T. Se aplica a todos los clips de esa canción.")
+    ayuda(e.p_tap, "Marcar el ritmo",
+          "Presiona este botón (o la tecla T) al ritmo de la canción, al menos 4 veces, y la app calcula su tempo.")
+    ayuda(e.p_atras, "Pulso medio tiempo antes",
+          "Si los golpes de esta canción suenan corridos respecto de las demás, muévelos medio pulso hacia atrás.")
+    ayuda(e.p_adelante, "Pulso medio tiempo después",
+          "Si los golpes de esta canción suenan corridos respecto de las demás, muévelos medio pulso hacia adelante.")
+    ayuda(e.btn_metronomo, "Metrónomo",
+          "Al escuchar, suena un clic en cada pulso (más agudo al empezar cada compás). Sirve para comprobar de "
+          "oído que todo va al ritmo. Atajo: tecla M en la línea de tiempo.")
     ayuda(e.p_dividir, "Dividir", "Corta el clip en dos justo donde está el cabezal rojo. Atajo: tecla S.")
     ayuda(e.p_duplicar, "Duplicar", "Hace una copia del clip y la pone justo después. Atajo: Ctrl+D.")
     ayuda(e.p_eliminar, "Eliminar", "Quita el clip de la mezcla (se puede deshacer). Atajo: tecla Supr.")

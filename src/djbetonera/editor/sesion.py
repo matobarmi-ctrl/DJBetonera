@@ -46,6 +46,7 @@ class Clip:
     ganancia_db: float = 0.0
     efecto: str = "ninguno"
     nombre: str = ""
+    tono: int = 0  # semitonos (sube o baja el tono sin cambiar la velocidad)
 
     def __post_init__(self):
         if not self.nombre:

@@ -75,8 +75,8 @@ class Motor:
             mtime = 0
         if c.tipo == "cancion":
             return _hash("cancion", c.archivo, mtime, c.version, round(c.bpm_fuente or 0, 3),
-                         round(c.primer_compas, 4), round(bpm, 3))
-        return _hash("efecto", c.archivo, mtime)
+                         round(c.primer_compas, 4), round(bpm, 3), c.tono)
+        return _hash("efecto", c.archivo, mtime, c.tono)
 
     @staticmethod
     def clave_procesado(c: Clip, bpm: float) -> str:
@@ -116,10 +116,12 @@ class Motor:
             original = mz.cargar_version(elemento, carpeta_separadas)
             a = int(round(c.primer_compas * SR))
             tramo = original[:, a:]
-            datos = mz.ajustar_tempo(tramo, c.bpm_fuente or bpm, bpm)
+            datos = mz.ajustar_tempo(tramo, c.bpm_fuente or bpm, bpm, c.tono)
             datos = mz.nivelar(np.ascontiguousarray(datos, dtype=np.float32))
         else:
             datos = audio.cargar(c.archivo)
+            if c.tono:
+                datos = mz.ajustar_tempo(datos, 1.0, 1.0, c.tono)
         datos = np.ascontiguousarray(datos, dtype=np.float32)
         picos = calcular_picos(datos)
         try:
@@ -160,9 +162,10 @@ class Motor:
         return None if f is None else f.shape[1] / SR
 
     # ------------------------------------------------------------ mezcla
-    def entradas(self, s: Sesion) -> list[Entrada]:
-        """Foto de la sesión lista para mezclar. Los clips aún no preparados se omiten."""
-        audibles = s.pistas_audibles()
+    def entradas(self, s: Sesion, solo_pista: int | None = None) -> list[Entrada]:
+        """Foto de la sesión lista para mezclar. Los clips aún no preparados se omiten.
+        Con `solo_pista` se toma solo esa pista (ignorando Mute/Solo), para exportarla aparte."""
+        audibles = s.pistas_audibles() if solo_pista is None else {solo_pista}
         vol = {p.id: 10 ** (p.volumen_db / 20) for p in s.pistas}
         resultado = []
         for c in s.clips:
@@ -216,6 +219,59 @@ def mezclar_bloque(entradas: list[Entrada], pos: int, n: int) -> np.ndarray:
             env[m] *= np.sin(np.clip(restante[m], 0, None) / e.fundido_salida * np.pi / 2)
         salida[:, a - pos:b - pos] += tramo * env
     return salida
+
+
+def sumar_metronomo(bloque: np.ndarray, pos: int, bpm: float) -> None:
+    """Suma un clic en cada pulso (más agudo en el primer pulso de cada compás)."""
+    pulso = 60.0 / bpm * SR
+    largo = int(0.03 * SR)
+    t = np.arange(largo) / SR
+    env = np.exp(-t / 0.008).astype(np.float32)
+    primero = int(np.floor((pos - largo) / pulso)) + 1
+    k = max(primero, 0)
+    while k * pulso < pos + bloque.shape[1]:
+        inicio = int(round(k * pulso))
+        f = 1760.0 if k % 4 == 0 else 1100.0
+        clic = (0.35 * np.sin(2 * np.pi * f * t) * env).astype(np.float32)
+        a = max(inicio, pos)
+        b = min(inicio + largo, pos + bloque.shape[1])
+        if b > a:
+            bloque[:, a - pos:b - pos] += clic[a - inicio:b - inicio]
+        k += 1
+
+
+def exportar_pistas(s: Sesion, motor: Motor, carpeta: Path | str,
+                    avisar: Callable[[float, str], None] | None = None) -> list[Path]:
+    """Un WAV por pista, todos desde 0:00 y del mismo largo: en Audition se alinean solos."""
+    import soundfile as sf
+
+    from ..separador import nombre_seguro
+
+    avisar = avisar or (lambda p, m: None)
+    carpeta = Path(carpeta)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    todas = motor.entradas(s, solo_pista=None)
+    if not todas:
+        raise ValueError("No hay nada que exportar: agrega clips a las pistas.")
+    total = max(e.inicio + e.largo for p in s.pistas for e in motor.entradas(s, solo_pista=p.id)) + SR // 2
+    rutas = []
+    con_audio = [p for p in s.pistas if motor.entradas(s, solo_pista=p.id)]
+    for i, p in enumerate(con_audio, 1):
+        entradas = motor.entradas(s, solo_pista=p.id)
+        ruta = carpeta / f"{i:02d} - {nombre_seguro(p.nombre)}.wav"
+        with sf.SoundFile(ruta, "w", SR, 2, subtype="PCM_24") as f:
+            bloque = SR * 10
+            for pos in range(0, total, bloque):
+                n = min(bloque, total - pos)
+                f.write(np.clip(mezclar_bloque(entradas, pos, n), -1, 1).T)
+                avisar(100 * ((i - 1) + (pos + n) / total) / len(con_audio), f"Exportando «{p.nombre}»…")
+        rutas.append(ruta)
+    (carpeta / "LEEME.txt").write_text(
+        f"Pistas exportadas desde DJ Betonera a {s.bpm:g} BPM (1 compás = {240 / s.bpm:.4f} s).\n\n"
+        "En Audition: crea una sesión multipista de 44100 Hz, arrastra cada WAV a una pista y ponlos todos\n"
+        "en 0:00. Quedan sincronizados. Puedes poner la regla en «Compases y tiempos» con este BPM.\n",
+        encoding="utf-8")
+    return rutas
 
 
 def exportar(s: Sesion, motor: Motor, ruta: Path | str, formato: str,

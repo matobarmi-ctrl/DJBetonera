@@ -20,6 +20,9 @@ def main() -> int:
     from .config import preparar_entorno
 
     preparar_entorno()
+    from . import registro
+
+    registro.instalar()
 
     if "--diagnostico" in sys.argv:
         from .diagnostico import ejecutar

@@ -161,5 +161,65 @@ def test_interfaz_editor(canciones, tmp_path):
     ed.spin_bpm.setValue(124)
     ed.esperar_preparados(240)
     assert ed.sesion.bpm == 124
+    # corregir el pulso de una canción corrige todos sus clips (y queda recordado)
+    c0 = ed.sesion.clips[0]
+    hermanos = [c for c in ed.sesion.clips if c.archivo == c0.archivo]
+    assert len(hermanos) == 2  # el clip dividido y su otra mitad
+    antes = c0.primer_compas
+    ed.vista.seleccionar(c0.id)
+    ed.mover_pulso(+1)
+    assert all(abs(c.primer_compas - (antes + 30 / c0.bpm_fuente)) < 1e-6 for c in hermanos)
+    from djbetonera import analisis as an
+
+    assert an.leer_cache(c0.archivo).manual
+    # tono y metrónomo
+    ed.cambiar_propiedad(c0.id, "tono", 2)
+    assert ed.sesion.clip(c0.id).tono == 2
+    ed.btn_metronomo.setChecked(True)
+    assert ed.reproduccion.metronomo_bpm == 124
     v.close()
     app.processEvents()
+
+
+def test_metronomo_por_bloques_igual_que_entero():
+    from djbetonera.editor.motor import sumar_metronomo
+
+    entero = np.zeros((2, SR * 3), np.float32)
+    sumar_metronomo(entero, 0, 120)
+    partes = np.zeros((2, SR * 3), np.float32)
+    for pos in range(0, SR * 3, 2048):
+        bloque = np.zeros((2, min(2048, SR * 3 - pos)), np.float32)
+        sumar_metronomo(bloque, pos, 120)
+        partes[:, pos:pos + bloque.shape[1]] = bloque
+    assert np.allclose(entero, partes, atol=1e-6)
+    golpes = np.flatnonzero(np.abs(entero[0]) > 0.05)
+    inicios = golpes[np.insert(np.diff(golpes) > 1000, 0, True)]
+    assert list(np.round(inicios / (SR / 2)).astype(int)) == [0, 1, 2, 3, 4, 5]  # un clic por pulso a 120 BPM
+
+
+def test_tono_no_cambia_el_largo(canciones):
+    s = Sesion.nueva(1, 110)
+    c = armar(s, canciones[:1])[0]
+    m = Motor()
+    normal = m.preparar(c, s.bpm)
+    c.tono = 3
+    assert m.clave_fuente(c, s.bpm) != Motor.clave_fuente(Clip(**{**c.__dict__, "tono": 0}), s.bpm)
+    subido = m.preparar(c, s.bpm)
+    assert abs(subido.shape[1] - normal.shape[1]) < SR * 0.05
+
+
+def test_exportar_pistas_alineadas(canciones, tmp_path):
+    import soundfile as sf
+
+    from djbetonera.editor.motor import exportar_pistas
+
+    s = Sesion.nueva(3, 118)
+    armar(s, canciones, compases_solape=4, minutos_por_cancion=0.5)
+    m = Motor()
+    for c in s.clips:
+        m.preparar(c, s.bpm)
+    rutas = exportar_pistas(s, m, tmp_path / "aud")
+    assert len(rutas) == 2  # dos pistas con audio (la tercera está vacía)
+    largos = {sf.info(r).frames for r in rutas}
+    assert len(largos) == 1  # todas del mismo largo: se alinean en 0:00
+    assert (tmp_path / "aud" / "LEEME.txt").exists()

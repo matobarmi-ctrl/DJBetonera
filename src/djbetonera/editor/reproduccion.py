@@ -7,7 +7,7 @@ import threading
 import numpy as np
 
 from ..audio import SR
-from .motor import Entrada, mezclar_bloque
+from .motor import Entrada, mezclar_bloque, sumar_metronomo
 
 
 class Reproduccion:
@@ -17,6 +17,7 @@ class Reproduccion:
         self._pos = 0
         self._candado = threading.Lock()
         self.error = ""
+        self.metronomo_bpm: float | None = None
 
     @property
     def sonando(self) -> bool:
@@ -37,6 +38,8 @@ class Reproduccion:
         with self._candado:
             entradas = self._entradas
         bloque = mezclar_bloque(entradas, self._pos, frames)
+        if self.metronomo_bpm:
+            sumar_metronomo(bloque, self._pos, self.metronomo_bpm)
         pico = float(np.abs(bloque).max()) if bloque.size else 0.0
         if pico > 0.95:  # protección suave contra saturación al escuchar
             bloque = np.tanh(bloque)

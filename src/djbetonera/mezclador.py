@@ -151,9 +151,9 @@ def muestras_compases(compases: float, bpm: float) -> int:
     return int(round(compases * 4 * 60.0 / bpm * SR))
 
 
-def ajustar_tempo(x: np.ndarray, bpm_origen: float, bpm_destino: float) -> np.ndarray:
+def ajustar_tempo(x: np.ndarray, bpm_origen: float, bpm_destino: float, semitonos: float = 0.0) -> np.ndarray:
     factor = bpm_destino / bpm_origen
-    if abs(factor - 1.0) < 0.0005:
+    if abs(factor - 1.0) < 0.0005 and not semitonos:
         return x
     from pedalboard import time_stretch
 
@@ -161,7 +161,7 @@ def ajustar_tempo(x: np.ndarray, bpm_origen: float, bpm_destino: float) -> np.nd
     # suave, pero corre los golpes graves (bombo) hasta ±40 ms, lo que desincroniza.
     # Medido en tests/test_mezclador.py::test_bombo_en_el_compas.
     return time_stretch(np.ascontiguousarray(x, dtype=np.float32), SR, stretch_factor=factor,
-                        high_quality=False, transient_mode="crisp")
+                        pitch_shift_in_semitones=float(semitonos), high_quality=False, transient_mode="crisp")
 
 
 def ajustar_largo(x: np.ndarray, n: int) -> np.ndarray:

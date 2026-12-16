@@ -86,6 +86,9 @@ class Trabajador(QThread):
             try:
                 self.hecho.emit(tipo, ("ok", funcion(*args)))
             except Exception as e:  # noqa: BLE001
+                import logging
+
+                logging.getLogger("djbetonera").error("Error en tarea «%s»:\n%s", tipo, traceback.format_exc())
                 self.hecho.emit(tipo, ("error", (e, traceback.format_exc())))
 
     def terminar(self) -> None:
@@ -145,7 +148,7 @@ class PestanaEditor(QWidget):
             t.addWidget(b)
         t.addWidget(self.lbl_tiempo)
         t.addStretch(1)
-        t.addWidget(etiqueta("Tempo base:", envolver=False))
+        t.addWidget(etiqueta("Tempo:", envolver=False))
         self.spin_bpm = QDoubleSpinBox()
         self.spin_bpm.setRange(60, 200)
         self.spin_bpm.setDecimals(1)
@@ -166,31 +169,45 @@ class PestanaEditor(QWidget):
         self.btn_zoom_mas = QPushButton("+")
         self.btn_zoom_mas.setToolTip("Acercar (Ctrl + rueda del mouse)")
         self.btn_zoom_mas.setAccessibleName("Acercar")
+        self.btn_metronomo = QPushButton("🥁")
+        self.btn_metronomo.setCheckable(True)
+        self.btn_metronomo.setAccessibleName("Metrónomo al escuchar")
         self.btn_ver_todo = QPushButton("Ver todo")
         self.btn_ver_todo.setToolTip("Ajustar el zoom para ver toda la mezcla")
         t.addWidget(self.btn_zoom_menos)
         t.addWidget(self.btn_zoom_mas)
         t.addWidget(self.btn_ver_todo)
-        for b in (self.btn_inicio, self.btn_stop, self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo):
+        t.insertWidget(3, self.btn_metronomo)
+        for b in (self.btn_inicio, self.btn_stop, self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo,
+                  self.btn_metronomo):
             b.setObjectName("botonCompacto")
         lay.addLayout(t)
 
         # --- fila 2: acciones
         a = QHBoxLayout()
-        self.btn_armar = QPushButton("🪄 Armar automáticamente…")
+        self.btn_armar = QPushButton("🪄 Armar automático…")
         self.btn_armar.setToolTip("Encadena las canciones elegidas en la biblioteca, ya al ritmo")
         self.btn_pista = QPushButton("＋ Pista")
-        self.btn_deshacer = QPushButton("↶ Deshacer")
-        self.btn_deshacer.setToolTip("Ctrl + Z")
-        self.btn_rehacer = QPushButton("↷ Rehacer")
-        self.btn_rehacer.setToolTip("Ctrl + Y")
-        self.btn_nueva = QPushButton("Nueva")
-        self.btn_abrir = QPushButton("Abrir…")
-        self.btn_guardar = QPushButton("Guardar…")
+        self.btn_deshacer = QPushButton("↶")
+        self.btn_deshacer.setAccessibleName("Deshacer")
+        self.btn_rehacer = QPushButton("↷")
+        self.btn_rehacer.setAccessibleName("Rehacer")
+        self.btn_archivo = QPushButton("📁 Mezcla ▾")
+        self.btn_archivo.setAccessibleName("Menú de la mezcla: nueva, abrir, guardar, pistas para Audition")
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self.btn_archivo)
+        self.acc_nueva = menu.addAction("Nueva mezcla", self.nueva_sesion)
+        self.acc_abrir = menu.addAction("Abrir mezcla guardada…", self.abrir_sesion)
+        self.acc_guardar = menu.addAction("Guardar mezcla…\tCtrl+S", self.guardar_sesion)
+        menu.addSeparator()
+        self.acc_pistas = menu.addAction("Exportar pistas para Audition…", self.exportar_pistas)
+        self.acc_pistas.setToolTip("Un WAV por pista, todos del mismo largo y ya sincronizados")
+        menu.setToolTipsVisible(True)
+        self.btn_archivo.setMenu(menu)
         self.btn_exportar = QPushButton("💾 Exportar mezcla…")
         self.btn_exportar.setObjectName("principal")
-        for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_nueva,
-                  self.btn_abrir, self.btn_guardar):
+        for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_archivo):
             b.setObjectName("botonCompacto")
             a.addWidget(b)
         a.addStretch(1)
@@ -224,7 +241,7 @@ class PestanaEditor(QWidget):
         centro.addWidget(tl)
         centro.setStretchFactor(0, 0)
         centro.setStretchFactor(1, 1)
-        centro.setSizes([310, 1000])
+        centro.setSizes([350, 1000])
         lay.addWidget(centro, 1)
 
         # --- estado
@@ -251,10 +268,8 @@ class PestanaEditor(QWidget):
         self.btn_pista.clicked.connect(lambda: (self.guardar_historial(), self.agregar_pista()))
         self.btn_deshacer.clicked.connect(self.deshacer)
         self.btn_rehacer.clicked.connect(self.rehacer)
-        self.btn_nueva.clicked.connect(self.nueva_sesion)
-        self.btn_abrir.clicked.connect(self.abrir_sesion)
-        self.btn_guardar.clicked.connect(self.guardar_sesion)
         self.btn_exportar.clicked.connect(self.exportar_mezcla)
+        self.btn_metronomo.toggled.connect(self._metronomo)
         self.vista.seleccion.connect(self._seleccion)
         self.vista.soltado.connect(self.soltar)
         self.vista.buscar.connect(self.buscar)
@@ -270,11 +285,14 @@ class PestanaEditor(QWidget):
         QShortcut(QKeySequence("S"), self.vista, context=ctx, activated=self.dividir_clip)
         QShortcut(QKeySequence("Ctrl+S"), self, context=ctx, activated=self.guardar_sesion)
         QShortcut(QKeySequence("Ctrl+E"), self, context=ctx, activated=self.exportar_mezcla)
+        QShortcut(QKeySequence("T"), self.vista, context=ctx, activated=self.marcar_ritmo)
+        QShortcut(QKeySequence("M"), self.vista, context=ctx, activated=self.btn_metronomo.toggle)
 
     @staticmethod
     def _con_scroll(w: QWidget) -> QScrollArea:
         area = QScrollArea()
         area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         area.setFrameShape(QScrollArea.NoFrame)
         area.setWidget(w)
         return area
@@ -311,10 +329,29 @@ class PestanaEditor(QWidget):
             self.p_efecto.addItem(texto, clave)
         self.p_version = QComboBox()
         self.p_version.setAccessibleName("Versión de la canción")
+        self.p_tono = QSpinBox()
+        self.p_tono.setRange(-7, 7)
+        self.p_tono.setSuffix(" semitonos")
+        self.p_tono.setKeyboardTracking(False)
+        self.p_tono.setAccessibleName("Tono del clip en semitonos")
         for texto, w in [("Compás", self.p_compas), ("Dura", self.p_duracion), ("Entrada", self.p_fi),
                          ("Salida", self.p_fo), ("Volumen", self.p_vol), ("Efecto", self.p_efecto),
-                         ("Versión", self.p_version)]:
+                         ("Versión", self.p_version), ("Tono", self.p_tono)]:
             form.addRow(texto + ":", w)
+        self.p_bpm = spin(40, 220, 0.5, " BPM", 2, "Tempo original de la canción")
+        self.p_tap = QPushButton("👆 Marcar (T)")
+        self.p_tap.setObjectName("botonCompacto")
+        fila_bpm = QHBoxLayout()
+        fila_bpm.addWidget(self.p_bpm, 1)
+        fila_bpm.addWidget(self.p_tap)
+        form.addRow("Tempo orig.:", fila_bpm)
+        self.p_atras = QPushButton("◀ ½ pulso")
+        self.p_adelante = QPushButton("½ pulso ▶")
+        fila_pulso = QHBoxLayout()
+        for b in (self.p_atras, self.p_adelante):
+            b.setObjectName("botonCompacto")
+            fila_pulso.addWidget(b)
+        form.addRow("Pulso:", fila_pulso)
         self.p_fi.setToolTip("Fundido de entrada, en pulsos")
         self.p_fo.setToolTip("Fundido de salida, en pulsos")
         self.p_dividir = QPushButton("✂ Dividir")
@@ -337,6 +374,12 @@ class PestanaEditor(QWidget):
         self.p_efecto.currentIndexChanged.connect(lambda _: self._prop("efecto", self.p_efecto.currentData()))
         self.p_version.currentIndexChanged.connect(
             lambda _: self.p_version.currentData() and self._prop("version", self.p_version.currentData()))
+        self.p_tono.valueChanged.connect(lambda v: self._prop("tono", int(v)))
+        self.p_bpm.valueChanged.connect(lambda v: self._prop("bpm_fuente", round(v, 3)))
+        self.p_tap.clicked.connect(self.marcar_ritmo)
+        self.p_atras.clicked.connect(lambda: self.mover_pulso(-1))
+        self.p_adelante.clicked.connect(lambda: self.mover_pulso(+1))
+        self._toques: list[float] = []
         self.p_dividir.clicked.connect(self.dividir_clip)
         self.p_duplicar.clicked.connect(self.duplicar_clip)
         self.p_eliminar.clicked.connect(self.eliminar_clip)
@@ -611,7 +654,8 @@ class PestanaEditor(QWidget):
         try:
             activo = c is not None
             for w in (self.p_compas, self.p_duracion, self.p_fi, self.p_fo, self.p_vol, self.p_efecto,
-                      self.p_version, self.p_dividir, self.p_duplicar, self.p_eliminar):
+                      self.p_version, self.p_dividir, self.p_duplicar, self.p_eliminar, self.p_tono,
+                      self.p_bpm, self.p_tap, self.p_atras, self.p_adelante):
                 w.setEnabled(activo)
             if not activo:
                 self.lbl_clip.setText("Elige un clip en la línea de tiempo (o arrastra algo desde la Biblioteca).")
@@ -619,8 +663,9 @@ class PestanaEditor(QWidget):
             s = self.sesion
             tipo = "Canción" if c.tipo == "cancion" else "Efecto"
             pista = s.pista(c.pista)
-            extra = f" · tempo original {c.bpm_fuente:.1f} BPM" if c.bpm_fuente else ""
-            self.lbl_clip.setText(f"<b>{c.nombre}</b> — {tipo} en «{pista.nombre if pista else '?'}»{extra}")
+            import html
+
+            self.lbl_clip.setText(f"<b>{html.escape(c.nombre)}</b><br>{tipo} en «{html.escape(pista.nombre) if pista else '?'}»")
             self.p_compas.setValue(c.inicio / 4 + 1)
             self.p_duracion.setValue(s.pulsos(c.duracion) / 4)
             self.p_fi.setValue(s.pulsos(c.fundido_entrada))
@@ -633,6 +678,11 @@ class PestanaEditor(QWidget):
                     self.p_version.addItem(mz.VERSIONES[v], v)
                 self.p_version.setCurrentIndex(max(0, self.p_version.findData(c.version)))
             self.p_version.setEnabled(c.tipo == "cancion" and self.p_version.count() > 1)
+            self.p_tono.setValue(c.tono)
+            es_cancion = c.tipo == "cancion"
+            for w in (self.p_bpm, self.p_tap, self.p_atras, self.p_adelante):
+                w.setEnabled(es_cancion)
+            self.p_bpm.setValue(c.bpm_fuente or s.bpm)
         finally:
             self._cargando = False
 
@@ -660,13 +710,57 @@ class PestanaEditor(QWidget):
             c.duracion = min(dur, largo - c.desde) if largo else dur
         elif campo == "inicio":
             c.inicio = max(0.0, valor)
+        elif campo in ("bpm_fuente", "primer_compas"):
+            for otro in s.clips:  # la misma canción en varios clips: corregirlos todos juntos
+                if otro.archivo == c.archivo and otro.tipo == "cancion":
+                    setattr(otro, campo, valor)
+            self._guardar_correccion(c)
         elif campo in ("fundido_entrada", "fundido_salida"):
             otro = c.fundido_salida if campo == "fundido_entrada" else c.fundido_entrada
             setattr(c, campo, max(0.0, min(valor, c.duracion - otro)))
         else:
             setattr(c, campo, valor)
-        self.sesion_editada(rehacer_audio=campo in ("efecto", "version", "duracion_compases"))
+        self.sesion_editada(rehacer_audio=campo in ("efecto", "version", "duracion_compases", "tono",
+                                                    "bpm_fuente", "primer_compas"))
         self.vista.seleccionar(clip_id)
+
+    def _guardar_correccion(self, c: Clip) -> None:
+        """Recuerda la corrección para la próxima vez que se use esta canción."""
+        try:
+            dur = analisis.leer_cache(c.archivo)
+            duracion = dur.duracion if dur else 0.0
+            analisis.guardar_cache(c.archivo, analisis.Analisis(c.bpm_fuente or self.sesion.bpm, c.primer_compas,
+                                                                duracion, 1.0, True))
+        except OSError:
+            pass
+
+    def marcar_ritmo(self) -> None:
+        cid = self.vista.seleccionado()
+        c = self.sesion.clip(cid) if cid else None
+        if c is None or c.tipo != "cancion":
+            poner_estado(self.lbl_estado, "Elige una canción y presiona T al ritmo de la canción original.")
+            return
+        ahora = time.monotonic()
+        if self._toques and ahora - self._toques[-1] > 2.0:
+            self._toques.clear()
+        self._toques.append(ahora)
+        bpm = analisis.bpm_desde_toques(self._toques)
+        if bpm is None:
+            poner_estado(self.lbl_estado, f"Sigue marcando al ritmo… ({len(self._toques)} de 4 toques)")
+            return
+        poner_estado(self.lbl_estado, f"Tempo marcado: {bpm:.1f} BPM ({len(self._toques)} toques). "
+                                      "Escúchala con el metrónomo para comprobar.")
+        self.cambiar_propiedad(c.id, "bpm_fuente", bpm)
+
+    def mover_pulso(self, signo: int) -> None:
+        cid = self.vista.seleccionado()
+        c = self.sesion.clip(cid) if cid else None
+        if c is None or c.tipo != "cancion" or not c.bpm_fuente:
+            return
+        nuevo = max(0.0, c.primer_compas + signo * 30.0 / c.bpm_fuente)
+        self.cambiar_propiedad(c.id, "primer_compas", nuevo)
+        poner_estado(self.lbl_estado, f"Pulso de «{c.nombre}» movido medio pulso "
+                                      f"{'adelante' if signo > 0 else 'atrás'}.")
 
     def quitar_fundidos(self, clip_id: int) -> None:
         self.cambiar_propiedad(clip_id, "fundido_entrada", 0.0)
@@ -776,6 +870,12 @@ class PestanaEditor(QWidget):
     # ================================================= reproducción
     def _actualizar_reproduccion(self) -> None:
         self.reproduccion.actualizar(self.motor.entradas(self.sesion))
+        self.reproduccion.metronomo_bpm = self.sesion.bpm if self.btn_metronomo.isChecked() else None
+
+    def _metronomo(self, activo: bool) -> None:
+        self.reproduccion.metronomo_bpm = self.sesion.bpm if activo else None
+        poner_estado(self.lbl_estado, "Metrónomo encendido: suena un clic en cada pulso mientras escuchas."
+                     if activo else "Metrónomo apagado.")
 
     def alternar_reproduccion(self) -> None:
         if self.reproduccion.sonando:
@@ -906,6 +1006,25 @@ class PestanaEditor(QWidget):
         self.barra.setRange(0, 0)
         poner_estado(self.lbl_estado, "Exportando la mezcla…")
         self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato)))
+
+    def exportar_pistas(self) -> None:
+        if not self.sesion.clips:
+            poner_estado(self.lbl_estado, "✖ No hay nada que exportar todavía.", "error")
+            return
+        if self.pendientes:
+            poner_estado(self.lbl_estado, "Espera a que terminen de prepararse los clips y vuelve a intentar.",
+                         "error")
+            return
+        base = Path(self.prefs.carpeta_mezclas)
+        base.mkdir(parents=True, exist_ok=True)
+        carpeta = base / f"Pistas para Audition {datetime.now():%Y-%m-%d %H%M}"
+        copia = Sesion.desde_json(self.sesion.a_json())
+        self.barra.setVisible(True)
+        self.barra.setRange(0, 0)
+        poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…")
+        from ...editor.motor import exportar_pistas
+
+        self.trabajador.encargar("exportado", lambda: str(exportar_pistas(copia, self.motor, carpeta)[0]))
 
     # ================================================== varios
     def _actualizar_botones(self) -> None:

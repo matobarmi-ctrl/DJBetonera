@@ -52,7 +52,11 @@ Todo se ajusta solo al <b>tempo base</b> y se pega al compás (el «imán»).</l
 <li><b>Clic derecho</b> en un clip: efectos (eco, reverb, radio), versión (sin voz, solo voz…),
 dividir, duplicar, eliminar. <b>Doble clic</b>: todas sus propiedades.</li>
 <li><b>M</b> silencia una pista, <b>S</b> la deja sonando sola, y la barra ajusta su volumen.</li>
-<li>Escucha con la <b>barra espaciadora</b>; haz clic en la regla para mover el cabezal rojo.</li>
+<li>Escucha con la <b>barra espaciadora</b>; haz clic en la regla para mover el cabezal rojo.
+Con <b>🥁 Metrónomo</b> suena un clic en cada pulso para comprobar el ritmo.</li>
+<li>Si una canción queda <b>a destiempo</b>: elígela y, en la pestaña «Clip», corrige su tempo
+original (o márcalo con la tecla <b>T</b>) y usa los botones de <b>½ pulso</b>.</li>
+<li><b>Tono</b>: sube o baja una canción en semitonos para que combine con otra.</li>
 <li>Cuando te guste, <b>Exportar mezcla</b> la guarda en MP3, FLAC o WAV. Tu trabajo se guarda
 solo, y con <b>Guardar</b> puedes tener varias mezclas.</li>
 </ol>
