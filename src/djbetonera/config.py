@@ -135,7 +135,7 @@ class Preferencias:
     salida_audio: str = ""  # nombre de la salida elegida; "" = la predeterminada de Windows
     volumen: int = 80  # 0–100
     silencio: bool = False
-    correo_recomendaciones: str = ""  # a quién se envían las ideas (vacío: solo se guardan)
+    correo_recomendaciones: str = "matias.shen99@gmail.com"  # a quién se envían las ideas
 
     @classmethod
     def ruta(cls) -> Path:

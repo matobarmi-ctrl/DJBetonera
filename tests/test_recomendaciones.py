@@ -49,14 +49,15 @@ def test_ventana_y_animador(tmp_path, monkeypatch):
     p = Preferencias()
     p.guardar = lambda: None
     v = ui_rec.VentanaRecomendaciones(p)
-    v.texto.setPlainText("Quiero un botón de aplausos")
-    v.guardar()
-    assert not abiertos and v.lista.count() == 1 and "guardada" in v.lbl_estado.text()
+    assert v.correo.text() == rec.CORREO_PREDETERMINADO
     v.correo.setText("papa@gmail.com")
     v.correo.editingFinished.emit()
+    v.texto.setPlainText("Quiero un botón de aplausos")
+    v.guardar()
+    assert abiertos and abiertos[0].startswith("https://mail.google.com/") and "papa%40gmail.com" in abiertos[0]
     v.lista.setCurrentRow(0)
     v.reenviar()
-    assert abiertos and abiertos[0].startswith("https://mail.google.com/")
+    assert len(abiertos) == 2
     assert "enviada" in v.lista.item(0).text()
 
     lbl = QLabel()

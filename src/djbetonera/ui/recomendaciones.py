@@ -59,7 +59,8 @@ class VentanaRecomendaciones(QDialog):
 
         pie = QHBoxLayout()
         pie.addWidget(etiqueta("Enviar a:", envolver=False))
-        self.correo = QLineEdit(prefs.correo_recomendaciones)
+        # quien ya tenía la 0.6.0 guardó el correo vacío: usar el de Matías
+        self.correo = QLineEdit(prefs.correo_recomendaciones or rec.CORREO_PREDETERMINADO)
         self.correo.setPlaceholderText("correo@gmail.com (vacío: solo se guardan en el PC)")
         self.correo.setAccessibleName("Correo al que se envían las ideas")
         pie.addWidget(self.correo, 1)
@@ -84,7 +85,7 @@ class VentanaRecomendaciones(QDialog):
 
     # -------------------------------------------------------------------
     def _guardar_correo(self) -> None:
-        correo = self.correo.text().strip()
+        correo = self.correo.text().strip() or rec.CORREO_PREDETERMINADO
         if correo != self.prefs.correo_recomendaciones:
             self.prefs.correo_recomendaciones = correo
             self.prefs.guardar()
@@ -100,7 +101,7 @@ class VentanaRecomendaciones(QDialog):
 
     def _enviar(self, r: rec.Recomendacion) -> bool:
         self._guardar_correo()
-        correo = self.prefs.correo_recomendaciones
+        correo = self.prefs.correo_recomendaciones or rec.CORREO_PREDETERMINADO
         if not correo or "@" not in correo:
             return False
         url = rec.enlace_gmail(r, correo) if correo.lower().endswith(("gmail.com", "googlemail.com")) \

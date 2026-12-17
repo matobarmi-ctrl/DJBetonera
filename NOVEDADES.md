@@ -1,5 +1,8 @@
 # Novedades de DJ Betonera
 
+## 0.6.1
+- **💬 Ideas** ya viene lista para enviar: cada idea abre Gmail con el mensaje dirigido a Matías.
+
 ## 0.6.0
 - **Canciones largas y FLAC sin trabarse**: ahora se preparan de a trozos de 20 segundos, directo al disco.
   La memoria usada es la misma para una canción de 3 minutos que para una de 1 hora

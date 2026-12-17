@@ -25,6 +25,7 @@ TIPOS = {
     "gusta": "❤️ Algo que me gustó",
 }
 ASUNTO = "[DJ Betonera]"
+CORREO_PREDETERMINADO = "matias.shen99@gmail.com"
 
 
 @dataclass
