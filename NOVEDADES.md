@@ -1,5 +1,11 @@
 # Novedades de DJ Betonera
 
+## Próxima versión (sin publicar)
+- **Cancelar en el editor**: al exportar la mezcla, exportar las pistas para Audition o armar
+  automáticamente, aparece un botón **Cancelar** junto a la barra de avance (también funciona la tecla **Esc**).
+  Se detiene en segundos y no deja archivos a medias. Al cerrar la app durante una exportación, esta se
+  detiene de verdad. (Idea 128919ee)
+
 ## 0.6.1
 - **💬 Ideas** ya viene lista para enviar: cada idea abre Gmail con el mensaje dirigido a Matías.
 

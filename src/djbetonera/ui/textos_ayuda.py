@@ -110,6 +110,7 @@ def aplicar(v: "VentanaPrincipal") -> None:
           "por separado para Audition. La mezcla también se guarda sola mientras trabajas.")
     ayuda(e.btn_exportar, "Exportar mezcla",
           "Crea el archivo final de audio (MP3, FLAC o WAV) con todo mezclado, listo para escuchar donde quieras. Atajo: Ctrl+E.")
+    ayuda(e.btn_cancelar, "Cancelar", "Detiene la exportación o el armado automático en curso. Atajo: Esc.")
     ayuda(e.vista, "Línea de tiempo",
           "Cada franja es una pista y cada bloque de color es un clip. Haz clic en un espacio vacío para mover el "
           "cabezal rojo. Ctrl y la rueda hacen zoom; Mayúscula y la rueda avanzan hacia los lados.")

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import queue
+import shutil
+import threading
 import time
 import traceback
 from dataclasses import replace
@@ -68,6 +70,14 @@ def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
     return analisis.analizar(ruta)
 
 
+class TrabajoCancelado(Exception):
+    """La persona pidió cancelar (botón «Cancelar» o tecla Esc)."""
+
+
+# Trabajos largos que la persona puede cancelar desde el editor.
+CANCELABLES = ("exportado", "armado")
+
+
 class Trabajador(HiloFondo):
     """Hilo de fondo: prepara audio, analiza ritmo y exporta, sin congelar la interfaz."""
     hecho = Signal(str, object)
@@ -77,6 +87,30 @@ class Trabajador(HiloFondo):
         super().__init__()
         self.cola: queue.Queue = queue.Queue()
         self.actual = ""  # tipo de la tarea que se está haciendo ahora
+        self._parar = threading.Event()
+
+    def revisar(self) -> None:
+        """Llamar seguido dentro de un trabajo largo: corta si se pidió cancelar."""
+        if self._parar.is_set():
+            raise TrabajoCancelado()
+
+    def cancelar(self, tipos=CANCELABLES, avisar_pendientes: bool = True) -> bool:
+        """Cancela el trabajo en curso y los que esperan en la cola, si son de estos tipos.
+        Devuelve True si había algo que cancelar."""
+        quitados = []
+        with self.cola.mutex:
+            quedan = [t for t in self.cola.queue if not (t and t[0] in tipos)]
+            quitados = [t for t in self.cola.queue if t and t[0] in tipos]
+            self.cola.queue.clear()
+            self.cola.queue.extend(quedan)
+        hubo = bool(quitados)
+        if self.actual in tipos:
+            self._parar.set()
+            hubo = True
+        if avisar_pendientes:
+            for t in quitados:
+                self.hecho.emit(t[0], ("cancelado", None))
+        return hubo
 
     def encargar(self, tipo: str, funcion, *args) -> None:
         self.cola.put((tipo, funcion, args))
@@ -90,9 +124,12 @@ class Trabajador(HiloFondo):
             if tarea is None:
                 return
             tipo, funcion, args = tarea
+            self._parar.clear()
             self.actual = tipo
             try:
                 self.hecho.emit(tipo, ("ok", funcion(*args)))
+            except TrabajoCancelado:
+                self.hecho.emit(tipo, ("cancelado", None))
             except Exception as e:  # noqa: BLE001
                 import logging
 
@@ -278,9 +315,13 @@ class PestanaEditor(QWidget):
         self.lbl_animo = etiqueta("", "detalle")
         self.lbl_animo.setStyleSheet("font-style: italic;")
         self.animo = Animador(self.lbl_animo)
+        self.btn_cancelar = QPushButton("Cancelar")
+        self.btn_cancelar.setVisible(False)
+        self.btn_cancelar.clicked.connect(self.cancelar_trabajo)
         e.addWidget(self.lbl_estado, 1)
         e.addWidget(self.lbl_animo)
         e.addWidget(self.barra)
+        e.addWidget(self.btn_cancelar)
         lay.addLayout(e)
 
         # --- conexiones
@@ -315,6 +356,7 @@ class PestanaEditor(QWidget):
         QShortcut(QKeySequence("S"), self.vista, context=ctx, activated=self.dividir_clip)
         QShortcut(QKeySequence("Ctrl+S"), self, context=ctx, activated=self.guardar_sesion)
         QShortcut(QKeySequence("Ctrl+E"), self, context=ctx, activated=self.exportar_mezcla)
+        QShortcut(QKeySequence("Escape"), self, context=ctx, activated=self.cancelar_trabajo)
         QShortcut(QKeySequence("T"), self.vista, context=ctx, activated=self.marcar_ritmo)
         QShortcut(QKeySequence("M"), self.vista, context=ctx, activated=self.btn_metronomo.toggle)
 
@@ -589,6 +631,9 @@ class PestanaEditor(QWidget):
 
     def _trabajo_hecho(self, tipo: str, resultado) -> None:
         estado, dato = resultado
+        if estado == "cancelado":
+            self._al_cancelar(tipo)
+            return
         if tipo == "preparado":
             if estado != "ok":  # no debería pasar: _preparar_uno atrapa sus errores
                 self.pendientes.clear()
@@ -612,10 +657,12 @@ class PestanaEditor(QWidget):
         elif tipo == "analizado":
             self._recibir_analisis(estado, dato)
         elif tipo == "armado":
+            self._mostrar_cancelar()
             self._recibir_armado(estado, dato)
         elif tipo == "exportado":
             self.barra.setVisible(False)
             self.animo.parar()
+            self._mostrar_cancelar()
             if estado == "ok":
                 poner_estado(self.lbl_estado, f"✔ Mezcla exportada: {Path(dato).name}", "exito")
                 r = QMessageBox.question(self, "Mezcla lista", f"Se guardó «{Path(dato).name}».\n\n"
@@ -741,10 +788,12 @@ class PestanaEditor(QWidget):
                     "saltar_compases": saltar.value()}
         poner_estado(self.lbl_estado, f"Detectando el ritmo de {len(canciones)} canciones…")
         self.trabajador.encargar("armado", self._analizar_varias, canciones, opciones)
+        self._mostrar_cancelar()
 
     def _analizar_varias(self, archivos, opciones):
         resultado = []
         for a in archivos:
+            self.trabajador.revisar()
             try:
                 resultado.append((a, analisis_para(a, self.prefs)))
             except (OSError, ValueError):
@@ -1143,8 +1192,11 @@ class PestanaEditor(QWidget):
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
         self.animo.iniciar("exportar")
-        poner_estado(self.lbl_estado, "Exportando la mezcla…")
-        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato)))
+        poner_estado(self.lbl_estado, "Exportando la mezcla…  (Esc o «Cancelar» para detener)")
+        revisar = self.trabajador.revisar
+        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato,
+                                                                   avisar=lambda p, m: revisar())))
+        self._mostrar_cancelar()
 
     def exportar_pistas(self) -> None:
         if not self.sesion.clips:
@@ -1159,10 +1211,22 @@ class PestanaEditor(QWidget):
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
         self.animo.iniciar("exportar")
-        poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…")
+        poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…  (Esc o «Cancelar» para detener)")
         from ...editor.motor import exportar_pistas
 
-        self.trabajador.encargar("exportado", lambda: str(exportar_pistas(copia, self.motor, carpeta)[0]))
+        revisar = self.trabajador.revisar
+        ya_existia = carpeta.exists()
+
+        def trabajo() -> str:
+            try:
+                return str(exportar_pistas(copia, self.motor, carpeta, avisar=lambda p, m: revisar())[0])
+            except TrabajoCancelado:
+                if not ya_existia:  # no dejar una carpeta a medias
+                    shutil.rmtree(carpeta, ignore_errors=True)
+                raise
+
+        self.trabajador.encargar("exportado", trabajo)
+        self._mostrar_cancelar()
 
     # ================================================== varios
     def _actualizar_botones(self) -> None:
@@ -1181,9 +1245,30 @@ class PestanaEditor(QWidget):
         """¿Hay una exportación en curso (que se perdería al cerrar)?"""
         return self.trabajador.ocupado_en("exportado")
 
+    # ================================================== cancelar
+    def _mostrar_cancelar(self) -> None:
+        self.btn_cancelar.setVisible(any(self.trabajador.ocupado_en(t) for t in CANCELABLES))
+
+    def cancelar_trabajo(self) -> None:
+        """Botón «Cancelar» / tecla Esc: detiene la exportación o el armado en curso."""
+        if self.trabajador.cancelar():
+            self.btn_cancelar.setEnabled(False)
+            poner_estado(self.lbl_estado, "Cancelando…")
+
+    def _al_cancelar(self, tipo: str) -> None:
+        self.btn_cancelar.setEnabled(True)
+        self._mostrar_cancelar()
+        if tipo == "exportado":
+            self.barra.setVisible(False)
+            self.animo.parar()
+            poner_estado(self.lbl_estado, "Exportación cancelada.")
+        elif tipo == "armado":
+            poner_estado(self.lbl_estado, "Armado cancelado.")
+
     def cerrar(self) -> None:
         self.reproduccion.detener()
         self.guardar_ahora()
+        self.trabajador.cancelar(avisar_pendientes=False)  # que una exportación larga no siga
         self.trabajador.terminar()
 
     def esperar_preparados(self, segundos: float = 120) -> None:
