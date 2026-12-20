@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -18,7 +19,8 @@ from PySide6.QtWidgets import (
 from .. import NOMBRE_APP, __version__
 from ..config import Preferencias
 from .componentes import Reproductor, etiqueta
-from .estilos import hoja_estilo
+from . import iconos
+from .estilos import TEMAS, hoja_estilo
 from .pestana_descargar import PestanaDescargar
 from .editor.pestana_editor import PestanaEditor
 from .pestana_separar import PestanaSeparar
@@ -96,14 +98,14 @@ class VentanaPrincipal(QMainWindow):
         super().__init__()
         self.prefs = prefs or Preferencias.cargar()
         self.setWindowTitle(NOMBRE_APP)
-        self.resize(1360, 900)
+        self._ajustar_a_pantalla()
         self.setMinimumSize(640, 560)
         self.reproductor = Reproductor(self)
 
         central = QWidget()
         lay = QVBoxLayout(central)
-        lay.setContentsMargins(16, 10, 16, 8)
-        lay.setSpacing(6)
+        lay.setContentsMargins(10, 6, 10, 4)
+        lay.setSpacing(4)
 
         cabecera = QHBoxLayout()
         textos = QVBoxLayout()
@@ -130,9 +132,12 @@ class VentanaPrincipal(QMainWindow):
         self.btn_ideas = QPushButton("💬 Ideas")
         self.btn_ideas.setAccessibleName("Ideas y recomendaciones para mejorar la aplicación")
         self.btn_ideas.clicked.connect(self.mostrar_recomendaciones)
+        self.btn_informe = QPushButton("🐞 Informe")
+        self.btn_informe.setAccessibleName("Enviar a Matías un informe de errores")
+        self.btn_informe.clicked.connect(self.enviar_informe)
         self.btn_ayuda = QPushButton("? Ayuda")
         self.btn_ayuda.setToolTip("Cómo usar DJ Betonera (F1)")
-        for b in (self.btn_actualizar, self.btn_ideas, self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema,
+        for b in (self.btn_actualizar, self.btn_ideas, self.btn_informe, self.btn_tutorial, self.btn_menos, self.btn_mas, self.btn_tema,
                   self.btn_ayuda):
             b.setObjectName("botonCompacto")
             cabecera.addWidget(b)
@@ -187,6 +192,22 @@ class VentanaPrincipal(QMainWindow):
         self.aplicar_estilo()
         self.pestana_descargar.campo_enlace.setFocus()
 
+    def _ajustar_a_pantalla(self) -> None:
+        """En pantallas de notebook (como 1366×768) la ventana de 1360×900 no cabía: abrirla maximizada."""
+        pantalla = QApplication.primaryScreen()
+        disponible = pantalla.availableGeometry() if pantalla else None
+        if disponible is None or (disponible.width() >= 1400 and disponible.height() >= 940):
+            self.resize(1360, 900)
+        else:
+            self.resize(min(1360, disponible.width()), min(900, disponible.height()))
+            self._maximizar = True
+
+    def showEvent(self, evento):  # noqa: N802
+        if getattr(self, "_maximizar", False):
+            self._maximizar = False
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        super().showEvent(evento)
+
     @staticmethod
     def _con_scroll(widget: QWidget) -> QScrollArea:
         area = QScrollArea()
@@ -213,13 +234,23 @@ class VentanaPrincipal(QMainWindow):
         if indice != 2 and hasattr(self, "pestana_mezclar"):
             self.pestana_mezclar.detener()
         elif indice == 2:
+            self.pestana_mezclar.motor.olvidar_claves()  # por si se separó una canción mientras tanto
             self.pestana_mezclar.biblioteca.recargar()
 
-    def aplicar_estilo(self) -> None:
-        QApplication.instance().setStyleSheet(hoja_estilo(self.prefs.tema, self.prefs.escala_letra))
+    def aplicar_estilo(self, solo_letra: bool = False) -> None:
+        hoja = hoja_estilo(self.prefs.tema, self.prefs.escala_letra)
+        if hoja == getattr(self, "_hoja_actual", None):
+            return  # nada cambió (por ejemplo, ya estaba en el tamaño mínimo)
+        self._hoja_actual = hoja
+        QApplication.instance().setStyleSheet(hoja)
         if hasattr(self, "pestana_mezclar"):
-            self.pestana_mezclar.aplicar_tema()
-        self.btn_tema.setText("☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
+            if solo_letra:
+                self.pestana_mezclar.aplicar_letra()  # sin reconstruir pistas ni clips
+            else:
+                self.pestana_mezclar.aplicar_tema()  # los colores de la línea de tiempo dependen del tema
+        colores = TEMAS.get(self.prefs.tema, TEMAS["oscuro"])
+        iconos.aplicar(self, colores["texto"], colores["texto_acento"], self.prefs.escala_letra)
+        iconos.poner(self.btn_tema, "☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
         self.btn_tema.setAccessibleName(
             "Cambiar a fondo claro" if self.prefs.tema == "oscuro" else "Cambiar a fondo oscuro")
 
@@ -228,18 +259,33 @@ class VentanaPrincipal(QMainWindow):
         self.prefs.guardar()
         if hasattr(self, "filtro_tutorial"):
             self.filtro_tutorial.activo = activo
-        self.btn_tutorial.setText("💡 Tutorial" if activo else "💡 Tutorial (apagado)")
+        iconos.poner(self.btn_tutorial, "💡 Tutorial" if activo else "💡 Tutorial (apagado)")
         from PySide6.QtWidgets import QToolTip
 
         QToolTip.hideText()
 
     def cambiar_letra(self, delta: float | None) -> None:
+        """Cambiar la letra rehace el estilo de TODA la ventana (≈ ¼ s, más mientras se exporta).
+        Varios clics o la tecla mantenida se juntan en un solo cambio: antes cada uno trababa la
+        ventana y, con una mezcla en curso, Windows la daba por colgada y se cerraba."""
         if delta is None:
             self.prefs.escala_letra = 1.25
         else:
             self.prefs.escala_letra = round(min(2.2, max(0.9, self.prefs.escala_letra + delta)), 2)
+        if not hasattr(self, "_temporizador_letra"):
+            self._temporizador_letra = QTimer(self)
+            self._temporizador_letra.setSingleShot(True)
+            self._temporizador_letra.timeout.connect(self._aplicar_letra)
+        self._temporizador_letra.start(300)
+
+    def _aplicar_letra(self) -> None:
         self.prefs.guardar()
-        self.aplicar_estilo()
+        self.aplicar_estilo(solo_letra=True)
+
+    def enviar_informe(self) -> None:
+        from .informe import enviar_informe
+
+        enviar_informe(self, self.prefs)
 
     def alternar_tema(self) -> None:
         self.prefs.tema = "claro" if self.prefs.tema == "oscuro" else "oscuro"

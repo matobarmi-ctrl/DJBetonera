@@ -15,7 +15,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-COLORES_PISTA = ["#4FB3A9", "#C98A3A", "#C2577A", "#7A86D9", "#8DB255", "#B36BC9", "#D9B13F", "#5B9BD5"]
+COLORES_PISTA = ["#B57BFF", "#4FE0F5", "#FF7AC6", "#8FA2FF", "#6EE7B7", "#FFB86B", "#E58CFF", "#5B9BD5"]  # neón
 EXTENSION = ".djbsesion"
 
 

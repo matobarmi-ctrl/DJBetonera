@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 import os
@@ -90,6 +91,7 @@ class Motor:
         self._picos: dict[str, np.ndarray] = {}
         self._procesados: "OrderedDict[str, np.ndarray]" = OrderedDict()
         self._candado = threading.Lock()
+        self._claves: dict[tuple, tuple[float, str]] = {}  # caché corta de clave_fuente
         self.carpeta_separadas = ""
         # quién prepara las canciones: en la app, un proceso aparte (servidor.py); en pruebas, aquí mismo
         from .preparacion import preparar_a_disco
@@ -97,7 +99,33 @@ class Motor:
         self.preparador = lambda *a: preparar_a_disco(*a)
 
     # ------------------------------------------------------------ claves
+    VIGENCIA_CLAVE_S = 2.0
+
     def clave_fuente(self, c: Clip, bpm: float) -> str:
+        return self._calcular_clave(c, bpm)
+
+    def _clave_recordada(self, c: Clip, bpm: float) -> str:
+        """Igual que `clave_fuente`, pero recordada unos segundos. Solo para DIBUJAR: la línea de tiempo
+        la pide en cada repintado de cada clip y calcularla lee el disco (fecha del archivo y carpeta de
+        pistas separadas), lo que en Windows, con antivirus, se nota al escuchar y al mover clips.
+        Escuchar y exportar usan siempre la clave exacta."""
+        datos = (c.tipo, c.archivo, c.version, round(c.bpm_fuente or 0, 3), round(c.primer_compas, 4),
+                 round(bpm, 3), c.tono, self.carpeta_separadas)
+        ahora = time.monotonic()
+        guardada = self._claves.get(datos)
+        if guardada is not None and ahora - guardada[0] < self.VIGENCIA_CLAVE_S:
+            return guardada[1]
+        clave = self._calcular_clave(c, bpm)
+        if len(self._claves) > 2000:
+            self._claves.clear()
+        self._claves[datos] = (ahora, clave)
+        return clave
+
+    def olvidar_claves(self) -> None:
+        """Tras separar o cambiar archivos: recalcular las claves ya."""
+        self._claves.clear()
+
+    def _calcular_clave(self, c: Clip, bpm: float) -> str:
         try:
             mtime = int(Path(c.archivo).stat().st_mtime)
         except OSError:
@@ -120,13 +148,13 @@ class Motor:
 
     # ----------------------------------------------------------- fuentes
     def lista(self, c: Clip, bpm: float) -> bool:
-        return self.clave_fuente(c, bpm) in self._fuentes
+        return self._clave_recordada(c, bpm) in self._fuentes
 
     def fuente(self, c: Clip, bpm: float) -> np.ndarray | None:
         return self._fuentes.get(self.clave_fuente(c, bpm))
 
     def picos(self, c: Clip, bpm: float) -> np.ndarray | None:
-        return self._picos.get(self.clave_fuente(c, bpm))
+        return self._picos.get(self._clave_recordada(c, bpm))
 
     def preparar(self, c: Clip, bpm: float, carpeta_separadas: str = "", avisar=None) -> np.ndarray:
         """Carga (y si es canción, ajusta al tempo) la fuente del clip. Puede tardar: llamar

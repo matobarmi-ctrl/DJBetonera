@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import queue
+import shutil
+import threading
 import time
 import traceback
 from dataclasses import replace
@@ -36,6 +38,7 @@ from ... import analisis, config, separador
 from ... import mezclador as mz
 from ...audio import SR
 from ...config import Preferencias
+from .. import iconos
 from ...editor import armado
 from ...editor.motor import Motor, exportar
 from ...editor.reproduccion import Reproduccion
@@ -45,7 +48,7 @@ from ..mensajes import Animador
 from ..hilos import HiloFondo
 from ..estilos import TEMAS
 from .biblioteca import Biblioteca
-from .linea_tiempo import ALTO_REGLA, Cabeceras, Regla, VistaPistas, formato_tiempo
+from .linea_tiempo import ALTO_REGLA, ANCHO_CABECERA, Cabeceras, Regla, VistaPistas, formato_tiempo
 
 IMANES = [("Imán: compás", 4.0), ("Imán: pulso", 1.0), ("Imán: ½ pulso", 0.5), ("Sin imán", 0.0)]
 
@@ -68,6 +71,14 @@ def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
     return analisis.analizar(ruta)
 
 
+class TrabajoCancelado(Exception):
+    """La persona pidió cancelar (botón «Cancelar» o tecla Esc)."""
+
+
+# Trabajos largos que la persona puede cancelar desde el editor.
+CANCELABLES = ("exportado", "armado")
+
+
 class Trabajador(HiloFondo):
     """Hilo de fondo: prepara audio, analiza ritmo y exporta, sin congelar la interfaz."""
     hecho = Signal(str, object)
@@ -77,6 +88,30 @@ class Trabajador(HiloFondo):
         super().__init__()
         self.cola: queue.Queue = queue.Queue()
         self.actual = ""  # tipo de la tarea que se está haciendo ahora
+        self._parar = threading.Event()
+
+    def revisar(self) -> None:
+        """Llamar seguido dentro de un trabajo largo: corta si se pidió cancelar."""
+        if self._parar.is_set():
+            raise TrabajoCancelado()
+
+    def cancelar(self, tipos=CANCELABLES, avisar_pendientes: bool = True) -> bool:
+        """Cancela el trabajo en curso y los que esperan en la cola, si son de estos tipos.
+        Devuelve True si había algo que cancelar."""
+        quitados = []
+        with self.cola.mutex:
+            quedan = [t for t in self.cola.queue if not (t and t[0] in tipos)]
+            quitados = [t for t in self.cola.queue if t and t[0] in tipos]
+            self.cola.queue.clear()
+            self.cola.queue.extend(quedan)
+        hubo = bool(quitados)
+        if self.actual in tipos:
+            self._parar.set()
+            hubo = True
+        if avisar_pendientes:
+            for t in quitados:
+                self.hecho.emit(t[0], ("cancelado", None))
+        return hubo
 
     def encargar(self, tipo: str, funcion, *args) -> None:
         self.cola.put((tipo, funcion, args))
@@ -90,9 +125,12 @@ class Trabajador(HiloFondo):
             if tarea is None:
                 return
             tipo, funcion, args = tarea
+            self._parar.clear()
             self.actual = tipo
             try:
                 self.hecho.emit(tipo, ("ok", funcion(*args)))
+            except TrabajoCancelado:
+                self.hecho.emit(tipo, ("cancelado", None))
             except Exception as e:  # noqa: BLE001
                 import logging
 
@@ -151,11 +189,14 @@ class PestanaEditor(QWidget):
 
     def _construir(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 8)
-        lay.setSpacing(8)
+        lay.setContentsMargins(8, 6, 8, 4)
+        lay.setSpacing(4)
 
-        # --- fila 1: transporte
+        # Distribución tipo Audition: arriba una sola barra de herramientas, al centro la línea de
+        # tiempo (lo más grande posible) y abajo el transporte con el reloj y el estado.
+        # --- abajo: transporte
         t = QHBoxLayout()
+        t.setSpacing(6)
         self.btn_inicio = QPushButton("⏮")
         self.btn_inicio.setToolTip("Ir al comienzo (Inicio)")
         self.btn_inicio.setAccessibleName("Ir al comienzo")
@@ -171,8 +212,7 @@ class PestanaEditor(QWidget):
         for b in (self.btn_inicio, self.btn_play, self.btn_stop):
             t.addWidget(b)
         t.addWidget(self.lbl_tiempo)
-        t.addStretch(1)
-        t.addWidget(etiqueta("Tempo:", envolver=False))
+        herramientas_derecha = []  # el campo ya dice «BPM» y explica el tempo en su ayuda
         self.spin_bpm = QDoubleSpinBox()
         self.spin_bpm.setRange(60, 200)
         self.spin_bpm.setDecimals(1)
@@ -180,13 +220,13 @@ class PestanaEditor(QWidget):
         self.spin_bpm.setKeyboardTracking(False)
         self.spin_bpm.setAccessibleName("Tempo base de la mezcla")
         self.spin_bpm.setToolTip("Todas las canciones se ajustan a este tempo, sin cambiar el tono")
-        t.addWidget(self.spin_bpm)
+        herramientas_derecha.append(self.spin_bpm)
         self.combo_iman = QComboBox()
         for texto, valor in IMANES:
             self.combo_iman.addItem(texto, valor)
         self.combo_iman.setToolTip("Imán: a qué se pegan los clips al moverlos")
         self.combo_iman.setAccessibleName("Imán de la cuadrícula")
-        t.addWidget(self.combo_iman)
+        herramientas_derecha.append(self.combo_iman)
         self.btn_zoom_menos = QPushButton("−")
         self.btn_zoom_menos.setToolTip("Alejar (Ctrl + rueda del mouse)")
         self.btn_zoom_menos.setAccessibleName("Alejar")
@@ -198,17 +238,16 @@ class PestanaEditor(QWidget):
         self.btn_metronomo.setAccessibleName("Metrónomo al escuchar")
         self.btn_ver_todo = QPushButton("Ver todo")
         self.btn_ver_todo.setToolTip("Ajustar el zoom para ver toda la mezcla")
-        t.addWidget(self.btn_zoom_menos)
-        t.addWidget(self.btn_zoom_mas)
-        t.addWidget(self.btn_ver_todo)
+        herramientas_derecha += [self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo]
         t.insertWidget(3, self.btn_metronomo)
         for b in (self.btn_inicio, self.btn_stop, self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo,
                   self.btn_metronomo):
             b.setObjectName("botonCompacto")
-        lay.addLayout(t)
+        self.btn_play.setProperty("compacto", True)
 
-        # --- fila 2: acciones
+        # --- arriba: barra de herramientas
         a = QHBoxLayout()
+        a.setSpacing(6)
         self.btn_armar = QPushButton("🪄 Armar automático…")
         self.btn_armar.setToolTip("Encadena las canciones elegidas en la biblioteca, ya al ritmo")
         self.btn_pista = QPushButton("＋ Pista")
@@ -231,10 +270,23 @@ class PestanaEditor(QWidget):
         self.btn_archivo.setMenu(menu)
         self.btn_exportar = QPushButton("💾 Exportar mezcla…")
         self.btn_exportar.setObjectName("principal")
+        self.btn_exportar.setProperty("compacto", True)
+        from PySide6.QtWidgets import QSizePolicy as _Pol
+
+        self.btn_exportar.setSizePolicy(_Pol.Fixed, _Pol.Fixed)
         for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_archivo):
             b.setObjectName("botonCompacto")
             a.addWidget(b)
         a.addStretch(1)
+        from PySide6.QtWidgets import QSizePolicy
+
+        for w in herramientas_derecha:
+            a.addWidget(w)
+        for i in range(a.count()):  # que ningún botón se recorte: se achica el espacio libre, no el texto
+            w = a.itemAt(i).widget()
+            if isinstance(w, QPushButton):
+                w.setSizePolicy(QSizePolicy.Fixed, w.sizePolicy().verticalPolicy())
+        a.addSpacing(8)
         a.addWidget(self.btn_exportar)
         lay.addLayout(a)
 
@@ -248,7 +300,7 @@ class PestanaEditor(QWidget):
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(0)
         esquina = QWidget()
-        esquina.setFixedSize(250, ALTO_REGLA)
+        esquina.setFixedSize(ANCHO_CABECERA, ALTO_REGLA)
         g.addWidget(esquina, 0, 0)
         g.addWidget(self.regla, 0, 1)
         g.addWidget(self.cabeceras, 1, 0)
@@ -265,11 +317,11 @@ class PestanaEditor(QWidget):
         centro.addWidget(tl)
         centro.setStretchFactor(0, 0)
         centro.setStretchFactor(1, 1)
-        centro.setSizes([350, 1000])
+        centro.setSizes([250, 1100])
         lay.addWidget(centro, 1)
 
-        # --- estado
-        e = QHBoxLayout()
+        # --- estado (en la misma barra del transporte, abajo)
+        e = t
         self.lbl_estado = etiqueta("", "detalle")
         self.barra = QProgressBar()
         self.barra.setTextVisible(False)
@@ -278,9 +330,14 @@ class PestanaEditor(QWidget):
         self.lbl_animo = etiqueta("", "detalle")
         self.lbl_animo.setStyleSheet("font-style: italic;")
         self.animo = Animador(self.lbl_animo)
+        self.btn_cancelar = QPushButton("Cancelar")
+        self.btn_cancelar.setVisible(False)
+        self.btn_cancelar.clicked.connect(self.cancelar_trabajo)
+        e.addSpacing(10)
         e.addWidget(self.lbl_estado, 1)
         e.addWidget(self.lbl_animo)
         e.addWidget(self.barra)
+        e.addWidget(self.btn_cancelar)
         lay.addLayout(e)
 
         # --- conexiones
@@ -315,6 +372,7 @@ class PestanaEditor(QWidget):
         QShortcut(QKeySequence("S"), self.vista, context=ctx, activated=self.dividir_clip)
         QShortcut(QKeySequence("Ctrl+S"), self, context=ctx, activated=self.guardar_sesion)
         QShortcut(QKeySequence("Ctrl+E"), self, context=ctx, activated=self.exportar_mezcla)
+        QShortcut(QKeySequence("Escape"), self, context=ctx, activated=self.cancelar_trabajo)
         QShortcut(QKeySequence("T"), self.vista, context=ctx, activated=self.marcar_ritmo)
         QShortcut(QKeySequence("M"), self.vista, context=ctx, activated=self.btn_metronomo.toggle)
 
@@ -589,6 +647,9 @@ class PestanaEditor(QWidget):
 
     def _trabajo_hecho(self, tipo: str, resultado) -> None:
         estado, dato = resultado
+        if estado == "cancelado":
+            self._al_cancelar(tipo)
+            return
         if tipo == "preparado":
             if estado != "ok":  # no debería pasar: _preparar_uno atrapa sus errores
                 self.pendientes.clear()
@@ -612,10 +673,12 @@ class PestanaEditor(QWidget):
         elif tipo == "analizado":
             self._recibir_analisis(estado, dato)
         elif tipo == "armado":
+            self._mostrar_cancelar()
             self._recibir_armado(estado, dato)
         elif tipo == "exportado":
             self.barra.setVisible(False)
             self.animo.parar()
+            self._mostrar_cancelar()
             if estado == "ok":
                 poner_estado(self.lbl_estado, f"✔ Mezcla exportada: {Path(dato).name}", "exito")
                 r = QMessageBox.question(self, "Mezcla lista", f"Se guardó «{Path(dato).name}».\n\n"
@@ -741,10 +804,12 @@ class PestanaEditor(QWidget):
                     "saltar_compases": saltar.value()}
         poner_estado(self.lbl_estado, f"Detectando el ritmo de {len(canciones)} canciones…")
         self.trabajador.encargar("armado", self._analizar_varias, canciones, opciones)
+        self._mostrar_cancelar()
 
     def _analizar_varias(self, archivos, opciones):
         resultado = []
         for a in archivos:
+            self.trabajador.revisar()
             try:
                 resultado.append((a, analisis_para(a, self.prefs)))
             except (OSError, ValueError):
@@ -1004,7 +1069,7 @@ class PestanaEditor(QWidget):
         if self.reproduccion.sonando:
             self.reproduccion.detener()
             self.temporizador.stop()
-            self.btn_play.setText("▶ Escuchar")
+            iconos.poner(self.btn_play, "▶ Escuchar")
             return
         self.reproductor.detener()
         self._actualizar_reproduccion()
@@ -1013,7 +1078,7 @@ class PestanaEditor(QWidget):
         if not self.reproduccion.iniciar():
             poner_estado(self.lbl_estado, f"✖ {self.reproduccion.error}", "error")
             return
-        self.btn_play.setText("⏸ Pausa")
+        iconos.poner(self.btn_play, "⏸ Pausa")
         self.temporizador.start()
         if self.pendientes:
             poner_estado(self.lbl_estado, "Algunos clips aún se están preparando y no suenan todavía.")
@@ -1022,7 +1087,7 @@ class PestanaEditor(QWidget):
         estaba = self.reproduccion.sonando
         self.reproduccion.detener()
         self.temporizador.stop()
-        self.btn_play.setText("▶ Escuchar")
+        iconos.poner(self.btn_play, "▶ Escuchar")
         if estaba:
             self.buscar(getattr(self, "_inicio_reproduccion", 0.0))
 
@@ -1046,6 +1111,9 @@ class PestanaEditor(QWidget):
 
     def _actualizar_reloj(self) -> None:
         self.lbl_tiempo.setText(formato_tiempo(self.sesion.segundos(self.cabezal_pulsos), self.sesion.bpm))
+        if getattr(self, "_escala_reloj", None) == self.prefs.escala_letra:
+            return  # se llama 30 veces por segundo al escuchar: la fuente solo cambia con el tamaño de letra
+        self._escala_reloj = self.prefs.escala_letra
         from PySide6.QtGui import QFont, QFontMetrics
 
         fuente = QFont("Consolas")
@@ -1143,8 +1211,11 @@ class PestanaEditor(QWidget):
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
         self.animo.iniciar("exportar")
-        poner_estado(self.lbl_estado, "Exportando la mezcla…")
-        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato)))
+        poner_estado(self.lbl_estado, "Exportando la mezcla…  (Esc o «Cancelar» para detener)")
+        revisar = self.trabajador.revisar
+        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato,
+                                                                   avisar=lambda p, m: revisar())))
+        self._mostrar_cancelar()
 
     def exportar_pistas(self) -> None:
         if not self.sesion.clips:
@@ -1159,15 +1230,32 @@ class PestanaEditor(QWidget):
         self.barra.setVisible(True)
         self.barra.setRange(0, 0)
         self.animo.iniciar("exportar")
-        poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…")
+        poner_estado(self.lbl_estado, "Exportando una pista WAV por cada pista…  (Esc o «Cancelar» para detener)")
         from ...editor.motor import exportar_pistas
 
-        self.trabajador.encargar("exportado", lambda: str(exportar_pistas(copia, self.motor, carpeta)[0]))
+        revisar = self.trabajador.revisar
+        ya_existia = carpeta.exists()
+
+        def trabajo() -> str:
+            try:
+                return str(exportar_pistas(copia, self.motor, carpeta, avisar=lambda p, m: revisar())[0])
+            except TrabajoCancelado:
+                if not ya_existia:  # no dejar una carpeta a medias
+                    shutil.rmtree(carpeta, ignore_errors=True)
+                raise
+
+        self.trabajador.encargar("exportado", trabajo)
+        self._mostrar_cancelar()
 
     # ================================================== varios
     def _actualizar_botones(self) -> None:
         self.btn_deshacer.setEnabled(bool(self.historial))
         self.btn_rehacer.setEnabled(bool(self.rehacer_pila))
+
+    def aplicar_letra(self) -> None:
+        self._actualizar_reloj()
+        self.vista.viewport().update()
+        self.regla.update()
 
     def aplicar_tema(self) -> None:
         self.colores = self._colores()
@@ -1181,9 +1269,30 @@ class PestanaEditor(QWidget):
         """¿Hay una exportación en curso (que se perdería al cerrar)?"""
         return self.trabajador.ocupado_en("exportado")
 
+    # ================================================== cancelar
+    def _mostrar_cancelar(self) -> None:
+        self.btn_cancelar.setVisible(any(self.trabajador.ocupado_en(t) for t in CANCELABLES))
+
+    def cancelar_trabajo(self) -> None:
+        """Botón «Cancelar» / tecla Esc: detiene la exportación o el armado en curso."""
+        if self.trabajador.cancelar():
+            self.btn_cancelar.setEnabled(False)
+            poner_estado(self.lbl_estado, "Cancelando…")
+
+    def _al_cancelar(self, tipo: str) -> None:
+        self.btn_cancelar.setEnabled(True)
+        self._mostrar_cancelar()
+        if tipo == "exportado":
+            self.barra.setVisible(False)
+            self.animo.parar()
+            poner_estado(self.lbl_estado, "Exportación cancelada.")
+        elif tipo == "armado":
+            poner_estado(self.lbl_estado, "Armado cancelado.")
+
     def cerrar(self) -> None:
         self.reproduccion.detener()
         self.guardar_ahora()
+        self.trabajador.cancelar(avisar_pendientes=False)  # que una exportación larga no siga
         self.trabajador.terminar()
 
     def esperar_preparados(self, segundos: float = 120) -> None:

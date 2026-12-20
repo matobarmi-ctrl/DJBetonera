@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ... import config, separador
+from .. import iconos
 from ..componentes import Reproductor
 from .linea_tiempo import MIME
 
@@ -229,4 +230,4 @@ class Biblioteca(QWidget):
         self.btn_escuchar.setEnabled(bool(ruta))
         self.btn_agregar.setEnabled(bool(self._seleccion()))
         sonando = bool(ruta) and self.reproductor.actual == ruta
-        self.btn_escuchar.setText("■ Detener" if sonando else "▶ Escuchar")
+        iconos.poner(self.btn_escuchar, "■ Detener" if sonando else "▶ Escuchar")

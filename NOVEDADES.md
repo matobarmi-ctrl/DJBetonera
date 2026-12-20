@@ -1,5 +1,28 @@
 # Novedades de DJ Betonera
 
+## 0.7.0
+- **Más espacio para mezclar** (un punto medio entre la app de antes y Audition): el editor tiene una sola barra
+  de herramientas arriba, la línea de tiempo al centro y abajo el transporte (Escuchar, Detener, reloj) junto con
+  los avisos, como en Audition. Botones, pestañas y campos son más bajos y con menos relleno. En pantallas de
+  notebook la ventana se abre maximizada. En 1366×768 ahora se ven 4 pistas en vez de 3.
+- **Cancelar en el editor**: al exportar la mezcla, exportar las pistas para Audition o armar
+  automáticamente, aparece un botón **Cancelar** junto a la barra de avance (también funciona la tecla **Esc**).
+  Se detiene en segundos y no deja archivos a medias. Al cerrar la app durante una exportación, esta se
+  detiene de verdad. (Idea 128919ee)
+- **Achicar o agrandar la letra ya no traba la app**: varios clics seguidos (o mantener Ctrl y −) se juntan en
+  un solo cambio. Antes cada clic congelaba la ventana un momento y, con una mezcla en curso, la app podía cerrarse.
+- **🐞 Informe**: nuevo botón arriba. Con un clic abre un correo para Matías con la versión, el equipo y los
+  últimos errores; el informe completo también queda copiado y guardado en el PC.
+- Si la app se cierra de golpe, ahora queda anotado dónde estaba (`cierres.log`) y, al abrirla de nuevo,
+  ofrece enviar el informe. Los avisos de error también traen el botón «🐞 Enviar informe».
+- Las ideas e informes ahora llegan a **ma.tobar.mi@gmail.com** (se cambia solo en los PC que tenían el correo anterior).
+- **Diseño nuevo «neón»**: azul noche con violeta y celeste, botones redondeados, pestañas tipo píldora,
+  barras de avance y volumen con degradado, interruptores en vez de casillas e íconos de línea (▶ ⏸ ■, descargar,
+  buscar, carpeta, ecualizador, estrella…). El tema claro también pasa a violeta. Todos los textos siguen con alto
+  contraste.
+- **Más liviana**: dibujar la línea de tiempo ya no revisa el disco en cada repintado (≈ 30 veces menos trabajo por
+  clip) y el reloj del editor no rehace su letra 30 veces por segundo mientras suena la mezcla.
+
 ## 0.6.1
 - **💬 Ideas** ya viene lista para enviar: cada idea abre Gmail con el mensaje dirigido a Matías.
 

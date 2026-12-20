@@ -49,6 +49,9 @@ def main() -> int:
     if icono.is_file():
         app.setWindowIcon(QIcon(str(icono)))
 
+    from . import informes
+
+    se_cerro_sola = informes.marcar_inicio()
     ventana = VentanaPrincipal()
     ventana.show()
     from PySide6.QtCore import QTimer
@@ -56,7 +59,13 @@ def main() -> int:
     from .ui.bienvenida import mostrar_si_corresponde
 
     QTimer.singleShot(400, lambda: mostrar_si_corresponde(ventana, ventana.prefs))
-    return app.exec()
+    if se_cerro_sola:
+        from .ui.informe import ofrecer_tras_cierre
+
+        QTimer.singleShot(1500, lambda: ofrecer_tras_cierre(ventana, ventana.prefs))
+    codigo = app.exec()
+    informes.marcar_cierre_normal()
+    return codigo
 
 
 if __name__ == "__main__":
