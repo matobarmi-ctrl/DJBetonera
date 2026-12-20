@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton, QWidget
 
 from .. import __version__, actualizador
+from . import iconos
 from .hilos import HiloFondo
 
 UN_DIA = 24 * 3600
@@ -72,7 +73,7 @@ class GestorActualizaciones(QObject):
         self._silencioso = silencioso
         if not silencioso:
             self.boton.setEnabled(False)
-            self.boton.setText("⟳ Buscando…")
+            iconos.poner(self.boton, "⟳ Buscando…")
         self.hilo = _HiloBuscar()
         self.hilo.listo.connect(self._buscado)
         self.hilo.finished.connect(self._hilo_terminado)
@@ -87,12 +88,12 @@ class GestorActualizaciones(QObject):
         self.prefs.guardar()
         if info is not None:
             self.disponible = info
-            self.boton.setText(f"⟳ ¡Nueva versión {info.version}!")
+            iconos.poner(self.boton, f"⟳ ¡Nueva versión {info.version}!")
             self.boton.setChecked(True)
             if not self._silencioso:
                 self._ofrecer(info)
             return
-        self.boton.setText("⟳ Actualizar")
+        iconos.poner(self.boton, "⟳ Actualizar")
         if self._silencioso:
             return
         if error:

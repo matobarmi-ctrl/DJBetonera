@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLineEdit, QList
 from .. import recomendaciones as rec
 from ..config import Preferencias
 from .componentes import abrir_en_explorador, etiqueta, poner_estado
+from . import iconos
 from .tutorial import ayuda
 
 
@@ -82,6 +83,7 @@ class VentanaRecomendaciones(QDialog):
         self.btn_carpeta.clicked.connect(lambda: abrir_en_explorador(rec.ruta_archivo()))
         self.correo.editingFinished.connect(self._guardar_correo)
         self._recargar()
+        iconos.aplicar_a(self)
 
     # -------------------------------------------------------------------
     def _guardar_correo(self) -> None:

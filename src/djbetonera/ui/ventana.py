@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 from .. import NOMBRE_APP, __version__
 from ..config import Preferencias
 from .componentes import Reproductor, etiqueta
-from .estilos import hoja_estilo
+from . import iconos
+from .estilos import TEMAS, hoja_estilo
 from .pestana_descargar import PestanaDescargar
 from .editor.pestana_editor import PestanaEditor
 from .pestana_separar import PestanaSeparar
@@ -217,6 +218,7 @@ class VentanaPrincipal(QMainWindow):
         if indice != 2 and hasattr(self, "pestana_mezclar"):
             self.pestana_mezclar.detener()
         elif indice == 2:
+            self.pestana_mezclar.motor.olvidar_claves()  # por si se separó una canción mientras tanto
             self.pestana_mezclar.biblioteca.recargar()
 
     def aplicar_estilo(self, solo_letra: bool = False) -> None:
@@ -230,7 +232,9 @@ class VentanaPrincipal(QMainWindow):
                 self.pestana_mezclar.aplicar_letra()  # sin reconstruir pistas ni clips
             else:
                 self.pestana_mezclar.aplicar_tema()  # los colores de la línea de tiempo dependen del tema
-        self.btn_tema.setText("☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
+        colores = TEMAS.get(self.prefs.tema, TEMAS["oscuro"])
+        iconos.aplicar(self, colores["texto"], colores["texto_acento"], self.prefs.escala_letra)
+        iconos.poner(self.btn_tema, "☀ Claro" if self.prefs.tema == "oscuro" else "☾ Oscuro")
         self.btn_tema.setAccessibleName(
             "Cambiar a fondo claro" if self.prefs.tema == "oscuro" else "Cambiar a fondo oscuro")
 
@@ -239,7 +243,7 @@ class VentanaPrincipal(QMainWindow):
         self.prefs.guardar()
         if hasattr(self, "filtro_tutorial"):
             self.filtro_tutorial.activo = activo
-        self.btn_tutorial.setText("💡 Tutorial" if activo else "💡 Tutorial (apagado)")
+        iconos.poner(self.btn_tutorial, "💡 Tutorial" if activo else "💡 Tutorial (apagado)")
         from PySide6.QtWidgets import QToolTip
 
         QToolTip.hideText()

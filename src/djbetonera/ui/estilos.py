@@ -1,8 +1,8 @@
-"""Temas visuales con alto contraste (WCAG AA o mejor en todos los textos).
+"""Temas visuales «neón» (azul noche y violeta) con alto contraste (WCAG AA o mejor en todos los textos).
 
 Contrastes medidos (ver tests/test_contraste.py):
-- Oscuro: texto 16.6:1, secundario 9.9:1, botón principal 10:1, bordes 4:1.
-- Claro: texto 17:1, secundario 10:1, botón principal 8.4:1, color de marca 5.3:1.
+- Oscuro: texto 16.5:1, secundario 10.9:1, botón principal 6.2:1 (7.5:1 en su otro extremo), bordes 3.9:1.
+- Claro: texto 17:1, secundario 10:1, botón principal 6.2:1, color de marca 6.7:1.
 Mínimos WCAG 2.1 AA: 4.5:1 para texto y 3:1 para bordes y controles.
 El foco del teclado siempre se ve con un borde grueso de color distinto.
 """
@@ -11,32 +11,34 @@ from __future__ import annotations
 
 TEMAS = {
     "oscuro": {
-        "fondo": "#141518",
-        "superficie": "#1F2126",
-        "borde": "#73777F",
-        "texto": "#F4F4F5",
-        "texto2": "#C9CBD1",
-        "acento": "#FFB020",
-        "marca": "#FFB020",
-        "texto_acento": "#141518",
-        "foco": "#5CC8FF",
-        "error": "#FF8A80",
-        "exito": "#7CE38B",
-        "deshabilitado": "#8A8D94",
+        "fondo": "#12142B",
+        "superficie": "#1E2142",
+        "borde": "#7D78B8",
+        "texto": "#F5F3FF",
+        "texto2": "#C9C5EC",
+        "acento": "#B57BFF",
+        "acento2": "#8FA2FF",  # el botón principal y la barra de avance van de violeta a azul
+        "marca": "#C99BFF",
+        "texto_acento": "#12142B",
+        "foco": "#4FE0F5",
+        "error": "#FF8FA3",
+        "exito": "#6EE7B7",
+        "deshabilitado": "#8D89B5",
     },
     "claro": {
-        "fondo": "#FAFAF7",
+        "fondo": "#F6F4FF",
         "superficie": "#FFFFFF",
-        "borde": "#6B6F78",
-        "texto": "#17181B",
-        "texto2": "#3F4248",
-        "acento": "#F5A100",
-        "marca": "#9A5800",
-        "texto_acento": "#17181B",
-        "foco": "#0057B8",
+        "borde": "#6E6A92",
+        "texto": "#17152B",
+        "texto2": "#3E3A5C",
+        "acento": "#B57BFF",
+        "acento2": "#8FA2FF",
+        "marca": "#6A2BD1",
+        "texto_acento": "#17152B",
+        "foco": "#006E9E",
         "error": "#B00020",
         "exito": "#1B6E2A",
-        "deshabilitado": "#6B6F78",
+        "deshabilitado": "#6E6A92",
     },
 }
 
@@ -61,14 +63,42 @@ def _flechas(color: str) -> dict[str, str]:
     return rutas
 
 
+def _interruptor(c: dict) -> dict[str, str]:
+    """Casillas con forma de interruptor (como «Repeat songs»): apagado y encendido."""
+    from ..config import carpeta_datos_app
+
+    carpeta = carpeta_datos_app() / "interfaz"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    clave = f"{c['texto2']}{c['acento']}{c['acento2']}{c['fondo']}".replace("#", "")
+    dibujos = {
+        "apagado": (f'<rect x="1" y="1" width="42" height="22" rx="11" fill="none" stroke="{c["texto2"]}" '
+                    f'stroke-width="2"/><circle cx="12" cy="12" r="6.5" fill="{c["texto2"]}"/>'),
+        "encendido": ('<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="'
+                      f'{c["acento"]}"/><stop offset="1" stop-color="{c["acento2"]}"/></linearGradient></defs>'
+                      '<rect x="0" y="0" width="44" height="24" rx="12" fill="url(#g)"/>'
+                      f'<circle cx="32" cy="12" r="7.5" fill="{c["fondo"]}"/>'),
+    }
+    rutas = {}
+    for nombre, cuerpo in dibujos.items():
+        ruta = carpeta / f"interruptor_{nombre}_{clave}.svg"
+        if not ruta.exists():
+            ruta.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="44" height="24" viewBox="0 0 44 24">'
+                            f"{cuerpo}</svg>", encoding="utf-8")
+        rutas[nombre] = ruta.as_posix()
+    return rutas
+
+
 def hoja_estilo(tema: str, escala: float) -> str:
     c = TEMAS.get(tema, TEMAS["oscuro"])
     flechas = _flechas(c["texto"])
-    visto = _flechas("#FFFFFF" if tema == "claro" else c["texto_acento"])["visto"]
+    switch = _interruptor(c)
+    degradado = f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c['acento']}, stop:1 {c['acento2']})"
     pt = TAMANO_BASE_PT * escala
     grande = pt * 1.25
     titulo = pt * 1.6
     alto_boton = int(28 + 16 * escala)
+    redondo = int(alto_boton / 2) + 8  # píldora (Qt dibuja esquinas rectas si el radio pasa de la mitad del alto)
+    redondo_compacto = int(alto_boton * 0.35) + 5
     return f"""
     QWidget {{
         background: {c['fondo']};
@@ -83,21 +113,21 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QLabel#estado[tipo="exito"] {{ color: {c['exito']}; font-weight: 600; }}
     QLabel#seccion {{ font-size: {grande:.1f}pt; font-weight: 700; }}
 
-    QTabWidget::pane {{ border: 2px solid {c['borde']}; border-radius: 10px; top: -2px; }}
+    QTabWidget::pane {{ border: 2px solid {c['borde']}; border-radius: 14px; top: 6px; }}
     QTabBar::tab {{
         background: {c['superficie']}; color: {c['texto']};
-        padding: 12px 26px; margin-right: 6px;
-        border: 2px solid {c['borde']}; border-bottom: none;
-        border-top-left-radius: 10px; border-top-right-radius: 10px;
+        padding: 10px 26px; margin-right: 8px;
+        border: 2px solid {c['borde']}; border-radius: 20px;
         font-size: {grande:.1f}pt; font-weight: 600;
     }}
-    QTabBar::tab:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
+    QTabBar::tab:hover {{ border-color: {c['marca']}; }}
+    QTabBar::tab:selected {{ background: {degradado}; color: {c['texto_acento']}; border-color: {c['acento']}; }}
     QTabBar::tab:focus {{ border: 3px solid {c['foco']}; }}
     QTabWidget#pestanasLaterales QTabBar::tab {{ padding: 6px 16px; font-size: {pt:.1f}pt; }}
 
     QLineEdit, QComboBox, QListWidget, QSpinBox, QDoubleSpinBox {{
         background: {c['superficie']}; color: {c['texto']};
-        border: 2px solid {c['borde']}; border-radius: 8px; padding: 8px 10px;
+        border: 2px solid {c['borde']}; border-radius: 12px; padding: 8px 12px;
         selection-background-color: {c['acento']}; selection-color: {c['texto_acento']};
     }}
     QLineEdit {{ min-height: {alto_boton - 20}px; }}
@@ -105,10 +135,9 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QCheckBox {{ spacing: 12px; padding: 6px; font-weight: 600; border: 2px solid transparent;
                  border-radius: 8px; }}
     QCheckBox::indicator {{
-        width: {int(18 * escala)}px; height: {int(18 * escala)}px;
-        border: 2px solid {c['texto2']}; border-radius: 5px; background: {c['superficie']};
+        width: {int(36 * escala)}px; height: {int(20 * escala)}px; image: url({switch['apagado']});
     }}
-    QCheckBox::indicator:checked {{ background: {c['marca']}; border-color: {c['marca']}; image: url({visto}); }}
+    QCheckBox::indicator:checked {{ image: url({switch['encendido']}); }}
     QGroupBox:disabled, QLabel:disabled {{ color: {c['deshabilitado']}; }}
     QAbstractSpinBox {{ padding-right: {int(30 * escala)}px; }}
     QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
@@ -131,14 +160,16 @@ def hoja_estilo(tema: str, escala: float) -> str:
 
     QPushButton {{
         background: {c['superficie']}; color: {c['texto']};
-        border: 2px solid {c['borde']}; border-radius: 10px;
-        padding: 8px 18px; min-height: {alto_boton}px; font-weight: 600;
+        border: 2px solid {c['borde']}; border-radius: {redondo}px;
+        padding: 8px 20px; min-height: {alto_boton}px; font-weight: 600;
     }}
-    QPushButton:hover {{ border-color: {c['marca']}; }}
+    QPushButton:hover {{ border-color: {c['marca']}; background: {c['fondo']}; }}
+    QPushButton:pressed {{ border-color: {c['acento2']}; }}
     QPushButton#principal {{
-        background: {c['acento']}; color: {c['texto_acento']};
-        border-color: {c['acento']}; font-size: {grande:.1f}pt; padding: 10px 28px;
+        background: {degradado}; color: {c['texto_acento']};
+        border-color: {c['acento']}; font-size: {grande:.1f}pt; padding: 10px 30px;
     }}
+    QPushButton#principal:hover {{ border-color: {c['texto']}; }}
     QPushButton:disabled {{ color: {c['deshabilitado']}; border-color: {c['deshabilitado']};
                             background: {c['fondo']}; }}
     QPushButton#principal:disabled {{ background: {c['superficie']}; color: {c['deshabilitado']}; }}
@@ -158,34 +189,36 @@ def hoja_estilo(tema: str, escala: float) -> str:
     }}
     QRadioButton::indicator:checked {{
         background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
-            stop:0 {c['marca']}, stop:0.55 {c['marca']}, stop:0.65 {c['superficie']});
+            stop:0 {c['acento2']}, stop:0.35 {c['marca']}, stop:0.62 {c['marca']}, stop:0.7 {c['superficie']});
         border-color: {c['marca']};
     }}
     QRadioButton::indicator:disabled {{ border-color: {c['deshabilitado']}; }}
 
     QGroupBox {{
-        border: 2px solid {c['borde']}; border-radius: 10px; margin-top: {int(pt * 1.6)}px;
+        border: 2px solid {c['borde']}; border-radius: 14px; margin-top: {int(pt * 1.6)}px;
         padding: 14px; font-weight: 700;
     }}
     QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 6px; }}
 
     QProgressBar {{
-        border: 2px solid {c['borde']}; border-radius: 8px; background: {c['superficie']};
+        border: 2px solid {c['borde']}; border-radius: {int(10 * escala)}px; background: {c['superficie']};
         min-height: {int(18 * escala)}px; text-align: center; color: {c['texto']}; font-weight: 700;
     }}
-    QProgressBar::chunk {{ background: {c['marca']}; border-radius: 6px; }}
+    QProgressBar::chunk {{ background: {degradado}; border-radius: {int(8 * escala)}px; }}
 
     QFrame#zonaArrastre {{
-        border: 3px dashed {c['borde']}; border-radius: 12px; background: {c['superficie']};
+        border: 3px dashed {c['borde']}; border-radius: 18px; background: {c['superficie']};
     }}
     QFrame#zonaArrastre[activa="true"] {{ border-color: {c['marca']}; }}
 
-    QLabel#reloj {{ color: {c['marca']}; background: {c['superficie']};
-                    border: 2px solid {c['borde']}; border-radius: 8px; padding: 6px 12px; }}
-    QPushButton:checked {{ background: {c['marca']}; color: {c['fondo']}; border-color: {c['marca']}; }}
-    QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.7)}px; padding: 4px 10px; }}
+    QLabel#reloj {{ color: {c['marca']}; background: {c['fondo']};
+                    border: 2px solid {c['marca']}; border-radius: 12px; padding: 6px 14px; }}
+    QPushButton:checked {{ background: {degradado}; color: {c['texto_acento']}; border-color: {c['acento']}; }}
+    QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.7)}px; padding: 4px 12px;
+                                 border-radius: {redondo_compacto}px; }}
     QPushButton#botonPista {{ min-height: 0px; padding: 2px 4px; font-size: {pt * 0.85:.1f}pt; }}
-    QPushButton#botonPista:checked {{ background: {c['marca']}; color: {c['fondo']}; border-color: {c['marca']}; }}
+    QPushButton#botonPista {{ border-radius: 8px; }}
+    QPushButton#botonPista:checked {{ background: {degradado}; color: {c['texto_acento']}; border-color: {c['acento']}; }}
     QFrame#cabeceraPista {{ background: {c['superficie']}; }}
     QFrame#cabeceraPista QLineEdit {{ min-height: 0px; padding: 2px 6px; font-size: {pt * 0.9:.1f}pt; }}
     QTreeWidget {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']};
@@ -194,7 +227,12 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QTreeWidget::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
     QTreeWidget:focus {{ border: 3px solid {c['foco']}; }}
     QSlider::groove:horizontal {{ height: 6px; background: {c['borde']}; border-radius: 3px; }}
-    QSlider::handle:horizontal {{ background: {c['marca']}; width: 16px; margin: -6px 0; border-radius: 8px; }}
+    QSlider::sub-page:horizontal {{ background: {degradado}; border-radius: 3px; }}
+    QSlider::handle:horizontal {{
+        background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+            stop:0 {c['texto']}, stop:0.45 {c['texto']}, stop:0.55 {c['acento']}, stop:1 {c['acento']});
+        width: 18px; margin: -7px 0; border-radius: 9px;
+    }}
     QSlider:focus {{ border: 2px solid {c['foco']}; border-radius: 4px; }}
     QSplitter::handle {{ background: {c['borde']}; }}
     QSplitter::handle:horizontal {{ width: 4px; }}
@@ -207,4 +245,5 @@ def hoja_estilo(tema: str, escala: float) -> str:
                 padding: 8px; font-size: {pt:.1f}pt; }}
     QScrollBar:vertical {{ width: {int(14 * escala)}px; background: {c['fondo']}; }}
     QScrollBar::handle:vertical {{ background: {c['borde']}; border-radius: 6px; min-height: 30px; }}
+    QScrollBar::handle:vertical:hover {{ background: {c['marca']}; }}
     """
