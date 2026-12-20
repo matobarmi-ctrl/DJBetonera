@@ -135,7 +135,7 @@ class Preferencias:
     salida_audio: str = ""  # nombre de la salida elegida; "" = la predeterminada de Windows
     volumen: int = 80  # 0–100
     silencio: bool = False
-    correo_recomendaciones: str = "matias.shen99@gmail.com"  # a quién se envían las ideas
+    correo_recomendaciones: str = "ma.tobar.mi@gmail.com"  # a quién se envían las ideas e informes
 
     @classmethod
     def ruta(cls) -> Path:
@@ -146,9 +146,13 @@ class Preferencias:
         try:
             datos = json.loads(cls.ruta().read_text(encoding="utf-8"))
             validos = {k: v for k, v in datos.items() if k in cls.__dataclass_fields__}
-            return cls(**validos)
+            prefs = cls(**validos)
         except (OSError, ValueError, TypeError):
             return cls()
+        # 0.6.x guardaba el correo anterior de Matías (o vacío): pasar al actual
+        if prefs.correo_recomendaciones.strip().lower() in ("", "matias.shen99@gmail.com"):
+            prefs.correo_recomendaciones = cls.__dataclass_fields__["correo_recomendaciones"].default
+        return prefs
 
     def guardar(self) -> None:
         try:

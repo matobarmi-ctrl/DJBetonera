@@ -1233,6 +1233,11 @@ class PestanaEditor(QWidget):
         self.btn_deshacer.setEnabled(bool(self.historial))
         self.btn_rehacer.setEnabled(bool(self.rehacer_pila))
 
+    def aplicar_letra(self) -> None:
+        self._actualizar_reloj()
+        self.vista.viewport().update()
+        self.regla.update()
+
     def aplicar_tema(self) -> None:
         self.colores = self._colores()
         self._actualizar_reloj()

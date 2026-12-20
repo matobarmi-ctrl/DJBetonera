@@ -18,6 +18,9 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(v.btn_ideas, "Ideas y recomendaciones",
           "Abre una ventana para escribir qué le mejorarías a la aplicación, qué falló o qué te gustó. "
           "Todo se guarda y se revisa para las próximas versiones.")
+    ayuda(v.btn_informe, "Informe de errores",
+          "Si algo falló o la app se cerró sola, presiona aquí: se abre un correo para Matías con todo lo que "
+          "necesita para arreglarlo. Solo tienes que presionar Enviar.")
     ayuda(v.btn_actualizar, "Buscar actualización",
           "Revisa si hay una versión nueva de DJ Betonera. Si la hay, la descarga, comprueba que esté sana y la "
           "instala sola. Tus canciones y mezclas no se tocan.")

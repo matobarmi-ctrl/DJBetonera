@@ -18,6 +18,7 @@ from . import __version__, config
 
 _registro = logging.getLogger("djbetonera")
 _avisando = threading.Lock()
+_archivo_cierres = None  # abierto mientras dure la app (faulthandler escribe ahí si se cae de golpe)
 
 
 def ruta_registro() -> Path:
@@ -50,10 +51,15 @@ def _mostrar_aviso(texto_tecnico: str) -> None:
             caja.setIcon(QMessageBox.Warning)
             caja.setWindowTitle("Ocurrió un problema")
             caja.setText("Algo no salió como se esperaba, pero puedes seguir usando DJ Betonera.\n\n"
-                         "Si vuelve a pasar, envíale a Matías el archivo de registro:\n"
-                         f"{ruta_registro()}")
+                         "Si quieres, envíale un informe a Matías con el botón de abajo.")
             caja.setDetailedText(texto_tecnico[-4000:])
+            enviar = caja.addButton("🐞 Enviar informe", QMessageBox.AcceptRole)
+            caja.addButton("Seguir", QMessageBox.RejectRole)
             caja.exec()
+            if caja.clickedButton() is enviar:
+                from .ui.informe import enviar_informe
+
+                enviar_informe(app.activeWindow())
         finally:
             _avisando.release()
     except Exception:  # noqa: BLE001 - el aviso nunca debe causar otro error
@@ -79,3 +85,24 @@ def instalar() -> None:
     configurar()
     sys.excepthook = _gancho
     threading.excepthook = _gancho_hilos
+    _activar_faulthandler()
+
+
+def _activar_faulthandler() -> None:
+    """Si la app se cae de golpe (error dentro de Qt o de una librería nativa), Python no alcanza a
+    avisar: faulthandler deja al menos dónde estaba cada hilo en `cierres.log`."""
+    global _archivo_cierres
+    import faulthandler
+
+    from .informes import ruta_cierres
+
+    try:
+        ruta = ruta_cierres()
+        if ruta.exists() and ruta.stat().st_size > 200_000:
+            ruta.write_text("", encoding="utf-8")
+        _archivo_cierres = open(ruta, "a", encoding="utf-8")  # noqa: SIM115 - abierto toda la sesión
+        _archivo_cierres.write(f"\n--- DJ Betonera {__version__} iniciada ---\n")
+        _archivo_cierres.flush()
+        faulthandler.enable(file=_archivo_cierres, all_threads=True)
+    except (OSError, ValueError, RuntimeError):
+        pass
