@@ -1,6 +1,10 @@
 # Novedades de DJ Betonera
 
-## Próxima versión (sin publicar)
+## 0.7.0
+- **Más espacio para mezclar** (un punto medio entre la app de antes y Audition): el editor tiene una sola barra
+  de herramientas arriba, la línea de tiempo al centro y abajo el transporte (Escuchar, Detener, reloj) junto con
+  los avisos, como en Audition. Botones, pestañas y campos son más bajos y con menos relleno. En pantallas de
+  notebook la ventana se abre maximizada. En 1366×768 ahora se ven 4 pistas en vez de 3.
 - **Cancelar en el editor**: al exportar la mezcla, exportar las pistas para Audition o armar
   automáticamente, aparece un botón **Cancelar** junto a la barra de avance (también funciona la tecla **Esc**).
   Se detiene en segundos y no deja archivos a medias. Al cerrar la app durante una exportación, esta se

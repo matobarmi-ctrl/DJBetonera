@@ -48,7 +48,7 @@ from ..mensajes import Animador
 from ..hilos import HiloFondo
 from ..estilos import TEMAS
 from .biblioteca import Biblioteca
-from .linea_tiempo import ALTO_REGLA, Cabeceras, Regla, VistaPistas, formato_tiempo
+from .linea_tiempo import ALTO_REGLA, ANCHO_CABECERA, Cabeceras, Regla, VistaPistas, formato_tiempo
 
 IMANES = [("Imán: compás", 4.0), ("Imán: pulso", 1.0), ("Imán: ½ pulso", 0.5), ("Sin imán", 0.0)]
 
@@ -189,11 +189,14 @@ class PestanaEditor(QWidget):
 
     def _construir(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 8)
-        lay.setSpacing(8)
+        lay.setContentsMargins(8, 6, 8, 4)
+        lay.setSpacing(4)
 
-        # --- fila 1: transporte
+        # Distribución tipo Audition: arriba una sola barra de herramientas, al centro la línea de
+        # tiempo (lo más grande posible) y abajo el transporte con el reloj y el estado.
+        # --- abajo: transporte
         t = QHBoxLayout()
+        t.setSpacing(6)
         self.btn_inicio = QPushButton("⏮")
         self.btn_inicio.setToolTip("Ir al comienzo (Inicio)")
         self.btn_inicio.setAccessibleName("Ir al comienzo")
@@ -209,8 +212,7 @@ class PestanaEditor(QWidget):
         for b in (self.btn_inicio, self.btn_play, self.btn_stop):
             t.addWidget(b)
         t.addWidget(self.lbl_tiempo)
-        t.addStretch(1)
-        t.addWidget(etiqueta("Tempo:", envolver=False))
+        herramientas_derecha = []  # el campo ya dice «BPM» y explica el tempo en su ayuda
         self.spin_bpm = QDoubleSpinBox()
         self.spin_bpm.setRange(60, 200)
         self.spin_bpm.setDecimals(1)
@@ -218,13 +220,13 @@ class PestanaEditor(QWidget):
         self.spin_bpm.setKeyboardTracking(False)
         self.spin_bpm.setAccessibleName("Tempo base de la mezcla")
         self.spin_bpm.setToolTip("Todas las canciones se ajustan a este tempo, sin cambiar el tono")
-        t.addWidget(self.spin_bpm)
+        herramientas_derecha.append(self.spin_bpm)
         self.combo_iman = QComboBox()
         for texto, valor in IMANES:
             self.combo_iman.addItem(texto, valor)
         self.combo_iman.setToolTip("Imán: a qué se pegan los clips al moverlos")
         self.combo_iman.setAccessibleName("Imán de la cuadrícula")
-        t.addWidget(self.combo_iman)
+        herramientas_derecha.append(self.combo_iman)
         self.btn_zoom_menos = QPushButton("−")
         self.btn_zoom_menos.setToolTip("Alejar (Ctrl + rueda del mouse)")
         self.btn_zoom_menos.setAccessibleName("Alejar")
@@ -236,17 +238,16 @@ class PestanaEditor(QWidget):
         self.btn_metronomo.setAccessibleName("Metrónomo al escuchar")
         self.btn_ver_todo = QPushButton("Ver todo")
         self.btn_ver_todo.setToolTip("Ajustar el zoom para ver toda la mezcla")
-        t.addWidget(self.btn_zoom_menos)
-        t.addWidget(self.btn_zoom_mas)
-        t.addWidget(self.btn_ver_todo)
+        herramientas_derecha += [self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo]
         t.insertWidget(3, self.btn_metronomo)
         for b in (self.btn_inicio, self.btn_stop, self.btn_zoom_menos, self.btn_zoom_mas, self.btn_ver_todo,
                   self.btn_metronomo):
             b.setObjectName("botonCompacto")
-        lay.addLayout(t)
+        self.btn_play.setProperty("compacto", True)
 
-        # --- fila 2: acciones
+        # --- arriba: barra de herramientas
         a = QHBoxLayout()
+        a.setSpacing(6)
         self.btn_armar = QPushButton("🪄 Armar automático…")
         self.btn_armar.setToolTip("Encadena las canciones elegidas en la biblioteca, ya al ritmo")
         self.btn_pista = QPushButton("＋ Pista")
@@ -269,10 +270,23 @@ class PestanaEditor(QWidget):
         self.btn_archivo.setMenu(menu)
         self.btn_exportar = QPushButton("💾 Exportar mezcla…")
         self.btn_exportar.setObjectName("principal")
+        self.btn_exportar.setProperty("compacto", True)
+        from PySide6.QtWidgets import QSizePolicy as _Pol
+
+        self.btn_exportar.setSizePolicy(_Pol.Fixed, _Pol.Fixed)
         for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_archivo):
             b.setObjectName("botonCompacto")
             a.addWidget(b)
         a.addStretch(1)
+        from PySide6.QtWidgets import QSizePolicy
+
+        for w in herramientas_derecha:
+            a.addWidget(w)
+        for i in range(a.count()):  # que ningún botón se recorte: se achica el espacio libre, no el texto
+            w = a.itemAt(i).widget()
+            if isinstance(w, QPushButton):
+                w.setSizePolicy(QSizePolicy.Fixed, w.sizePolicy().verticalPolicy())
+        a.addSpacing(8)
         a.addWidget(self.btn_exportar)
         lay.addLayout(a)
 
@@ -286,7 +300,7 @@ class PestanaEditor(QWidget):
         g.setContentsMargins(0, 0, 0, 0)
         g.setSpacing(0)
         esquina = QWidget()
-        esquina.setFixedSize(250, ALTO_REGLA)
+        esquina.setFixedSize(ANCHO_CABECERA, ALTO_REGLA)
         g.addWidget(esquina, 0, 0)
         g.addWidget(self.regla, 0, 1)
         g.addWidget(self.cabeceras, 1, 0)
@@ -303,11 +317,11 @@ class PestanaEditor(QWidget):
         centro.addWidget(tl)
         centro.setStretchFactor(0, 0)
         centro.setStretchFactor(1, 1)
-        centro.setSizes([350, 1000])
+        centro.setSizes([250, 1100])
         lay.addWidget(centro, 1)
 
-        # --- estado
-        e = QHBoxLayout()
+        # --- estado (en la misma barra del transporte, abajo)
+        e = t
         self.lbl_estado = etiqueta("", "detalle")
         self.barra = QProgressBar()
         self.barra.setTextVisible(False)
@@ -319,6 +333,7 @@ class PestanaEditor(QWidget):
         self.btn_cancelar = QPushButton("Cancelar")
         self.btn_cancelar.setVisible(False)
         self.btn_cancelar.clicked.connect(self.cancelar_trabajo)
+        e.addSpacing(10)
         e.addWidget(self.lbl_estado, 1)
         e.addWidget(self.lbl_animo)
         e.addWidget(self.barra)

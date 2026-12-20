@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 MIME = "application/x-djbetonera-audio"
 ALTO_PISTA = 104
+ANCHO_CABECERA = 224  # columna con el nombre, M/S/✕ y volumen de cada pista
 ALTO_REGLA = 34
 BORDE = 9  # píxeles sensibles en los bordes del clip
 
@@ -733,7 +734,7 @@ class Cabeceras(QScrollArea):
     def __init__(self, editor: "PestanaEditor", vista: VistaPistas):
         super().__init__()
         self.editor = editor
-        self.setFixedWidth(250)
+        self.setFixedWidth(ANCHO_CABECERA)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

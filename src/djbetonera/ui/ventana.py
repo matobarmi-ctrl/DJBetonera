@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -98,14 +98,14 @@ class VentanaPrincipal(QMainWindow):
         super().__init__()
         self.prefs = prefs or Preferencias.cargar()
         self.setWindowTitle(NOMBRE_APP)
-        self.resize(1360, 900)
+        self._ajustar_a_pantalla()
         self.setMinimumSize(640, 560)
         self.reproductor = Reproductor(self)
 
         central = QWidget()
         lay = QVBoxLayout(central)
-        lay.setContentsMargins(16, 10, 16, 8)
-        lay.setSpacing(6)
+        lay.setContentsMargins(10, 6, 10, 4)
+        lay.setSpacing(4)
 
         cabecera = QHBoxLayout()
         textos = QVBoxLayout()
@@ -191,6 +191,22 @@ class VentanaPrincipal(QMainWindow):
         cabecera.insertWidget(1, self.sonido)  # justo a la derecha del título
         self.aplicar_estilo()
         self.pestana_descargar.campo_enlace.setFocus()
+
+    def _ajustar_a_pantalla(self) -> None:
+        """En pantallas de notebook (como 1366×768) la ventana de 1360×900 no cabía: abrirla maximizada."""
+        pantalla = QApplication.primaryScreen()
+        disponible = pantalla.availableGeometry() if pantalla else None
+        if disponible is None or (disponible.width() >= 1400 and disponible.height() >= 940):
+            self.resize(1360, 900)
+        else:
+            self.resize(min(1360, disponible.width()), min(900, disponible.height()))
+            self._maximizar = True
+
+    def showEvent(self, evento):  # noqa: N802
+        if getattr(self, "_maximizar", False):
+            self._maximizar = False
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+        super().showEvent(evento)
 
     @staticmethod
     def _con_scroll(widget: QWidget) -> QScrollArea:

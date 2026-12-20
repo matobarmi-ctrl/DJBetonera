@@ -96,9 +96,12 @@ def hoja_estilo(tema: str, escala: float) -> str:
     pt = TAMANO_BASE_PT * escala
     grande = pt * 1.25
     titulo = pt * 1.6
-    alto_boton = int(28 + 16 * escala)
-    redondo = int(alto_boton / 2) + 8  # píldora (Qt dibuja esquinas rectas si el radio pasa de la mitad del alto)
-    redondo_compacto = int(alto_boton * 0.35) + 5
+    # Punto medio entre la app «grande» de antes y Audition: controles más bajos y menos relleno,
+    # para que la línea de tiempo tenga espacio en una pantalla de notebook (1366×768).
+    alto_boton = int(18 + 12 * escala)
+    alto_campo = int(pt * 1.75)
+    redondo = int(alto_boton / 2) + 5  # píldora (Qt dibuja esquinas rectas si el radio pasa de la mitad del alto)
+    redondo_compacto = int(alto_boton * 0.4) + 3
     return f"""
     QWidget {{
         background: {c['fondo']};
@@ -116,23 +119,23 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QTabWidget::pane {{ border: 2px solid {c['borde']}; border-radius: 14px; top: 6px; }}
     QTabBar::tab {{
         background: {c['superficie']}; color: {c['texto']};
-        padding: 10px 26px; margin-right: 8px;
-        border: 2px solid {c['borde']}; border-radius: 20px;
-        font-size: {grande:.1f}pt; font-weight: 600;
+        padding: 5px 20px; margin-right: 6px;
+        border: 2px solid {c['borde']}; border-radius: {int(pt * 1.1)}px;
+        font-size: {pt * 1.1:.1f}pt; font-weight: 600;
     }}
     QTabBar::tab:hover {{ border-color: {c['marca']}; }}
     QTabBar::tab:selected {{ background: {degradado}; color: {c['texto_acento']}; border-color: {c['acento']}; }}
     QTabBar::tab:focus {{ border: 3px solid {c['foco']}; }}
-    QTabWidget#pestanasLaterales QTabBar::tab {{ padding: 6px 16px; font-size: {pt:.1f}pt; }}
+    QTabWidget#pestanasLaterales QTabBar::tab {{ padding: 3px 14px; font-size: {pt:.1f}pt; }}
 
     QLineEdit, QComboBox, QListWidget, QSpinBox, QDoubleSpinBox {{
         background: {c['superficie']}; color: {c['texto']};
-        border: 2px solid {c['borde']}; border-radius: 12px; padding: 8px 12px;
+        border: 2px solid {c['borde']}; border-radius: 10px; padding: 3px 10px;
         selection-background-color: {c['acento']}; selection-color: {c['texto_acento']};
     }}
-    QLineEdit {{ min-height: {alto_boton - 20}px; }}
-    QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: {alto_boton - 20}px; }}
-    QCheckBox {{ spacing: 12px; padding: 6px; font-weight: 600; border: 2px solid transparent;
+    QLineEdit {{ min-height: {alto_campo}px; }}
+    QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: {alto_campo}px; }}
+    QCheckBox {{ spacing: 10px; padding: 3px; font-weight: 600; border: 2px solid transparent;
                  border-radius: 8px; }}
     QCheckBox::indicator {{
         width: {int(36 * escala)}px; height: {int(20 * escala)}px; image: url({switch['apagado']});
@@ -155,21 +158,23 @@ def hoja_estilo(tema: str, escala: float) -> str:
         background: {c['superficie']}; color: {c['texto']};
         selection-background-color: {c['acento']}; selection-color: {c['texto_acento']};
     }}
-    QListWidget::item {{ padding: 8px; }}
+    QListWidget::item {{ padding: 5px; }}
     QListWidget::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
 
     QPushButton {{
         background: {c['superficie']}; color: {c['texto']};
         border: 2px solid {c['borde']}; border-radius: {redondo}px;
-        padding: 8px 20px; min-height: {alto_boton}px; font-weight: 600;
+        padding: 4px 16px; min-height: {alto_boton}px; font-weight: 600;
     }}
     QPushButton:hover {{ border-color: {c['marca']}; background: {c['fondo']}; }}
     QPushButton:pressed {{ border-color: {c['acento2']}; }}
     QPushButton#principal {{
         background: {degradado}; color: {c['texto_acento']};
-        border-color: {c['acento']}; font-size: {grande:.1f}pt; padding: 10px 30px;
+        border-color: {c['acento']}; font-size: {grande:.1f}pt; padding: 6px 26px;
     }}
     QPushButton#principal:hover {{ border-color: {c['texto']}; }}
+    QPushButton#principal[compacto="true"] {{ font-size: {pt * 1.05:.1f}pt; padding: 2px 18px;
+                                               border-radius: {redondo_compacto + 4}px; }}
     QPushButton:disabled {{ color: {c['deshabilitado']}; border-color: {c['deshabilitado']};
                             background: {c['fondo']}; }}
     QPushButton#principal:disabled {{ background: {c['superficie']}; color: {c['deshabilitado']}; }}
@@ -180,7 +185,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
         border: 3px solid {c['foco']};
     }}
 
-    QRadioButton {{ spacing: 12px; padding: 6px; font-weight: 600; border: 2px solid transparent;
+    QRadioButton {{ spacing: 10px; padding: 3px; font-weight: 600; border: 2px solid transparent;
                     border-radius: 8px; }}
     QRadioButton::indicator {{
         width: {int(16 * escala)}px; height: {int(16 * escala)}px;
@@ -196,7 +201,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
 
     QGroupBox {{
         border: 2px solid {c['borde']}; border-radius: 14px; margin-top: {int(pt * 1.6)}px;
-        padding: 14px; font-weight: 700;
+        padding: 10px; font-weight: 700;
     }}
     QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 6px; }}
 
@@ -212,9 +217,9 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QFrame#zonaArrastre[activa="true"] {{ border-color: {c['marca']}; }}
 
     QLabel#reloj {{ color: {c['marca']}; background: {c['fondo']};
-                    border: 2px solid {c['marca']}; border-radius: 12px; padding: 6px 14px; }}
+                    border: 2px solid {c['marca']}; border-radius: 10px; padding: 2px 12px; }}
     QPushButton:checked {{ background: {degradado}; color: {c['texto_acento']}; border-color: {c['acento']}; }}
-    QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.7)}px; padding: 4px 12px;
+    QPushButton#botonCompacto {{ min-height: {int(alto_boton * 0.8)}px; padding: 2px 10px;
                                  border-radius: {redondo_compacto}px; }}
     QPushButton#botonPista {{ min-height: 0px; padding: 2px 4px; font-size: {pt * 0.85:.1f}pt; }}
     QPushButton#botonPista {{ border-radius: 8px; }}
@@ -238,7 +243,7 @@ def hoja_estilo(tema: str, escala: float) -> str:
     QSplitter::handle:horizontal {{ width: 4px; }}
     QSplitter::handle:vertical {{ height: 4px; }}
     QMenu {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['borde']}; padding: 4px; }}
-    QMenu::item {{ padding: 8px 26px; }}
+    QMenu::item {{ padding: 6px 24px; }}
     QMenu::item:selected {{ background: {c['acento']}; color: {c['texto_acento']}; }}
     QGraphicsView {{ border: 2px solid {c['borde']}; }}
     QToolTip {{ background: {c['superficie']}; color: {c['texto']}; border: 2px solid {c['marca']};
