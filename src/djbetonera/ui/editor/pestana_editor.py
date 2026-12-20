@@ -38,6 +38,7 @@ from ... import analisis, config, separador
 from ... import mezclador as mz
 from ...audio import SR
 from ...config import Preferencias
+from .. import iconos
 from ...editor import armado
 from ...editor.motor import Motor, exportar
 from ...editor.reproduccion import Reproduccion
@@ -1053,7 +1054,7 @@ class PestanaEditor(QWidget):
         if self.reproduccion.sonando:
             self.reproduccion.detener()
             self.temporizador.stop()
-            self.btn_play.setText("▶ Escuchar")
+            iconos.poner(self.btn_play, "▶ Escuchar")
             return
         self.reproductor.detener()
         self._actualizar_reproduccion()
@@ -1062,7 +1063,7 @@ class PestanaEditor(QWidget):
         if not self.reproduccion.iniciar():
             poner_estado(self.lbl_estado, f"✖ {self.reproduccion.error}", "error")
             return
-        self.btn_play.setText("⏸ Pausa")
+        iconos.poner(self.btn_play, "⏸ Pausa")
         self.temporizador.start()
         if self.pendientes:
             poner_estado(self.lbl_estado, "Algunos clips aún se están preparando y no suenan todavía.")
@@ -1071,7 +1072,7 @@ class PestanaEditor(QWidget):
         estaba = self.reproduccion.sonando
         self.reproduccion.detener()
         self.temporizador.stop()
-        self.btn_play.setText("▶ Escuchar")
+        iconos.poner(self.btn_play, "▶ Escuchar")
         if estaba:
             self.buscar(getattr(self, "_inicio_reproduccion", 0.0))
 
@@ -1095,6 +1096,9 @@ class PestanaEditor(QWidget):
 
     def _actualizar_reloj(self) -> None:
         self.lbl_tiempo.setText(formato_tiempo(self.sesion.segundos(self.cabezal_pulsos), self.sesion.bpm))
+        if getattr(self, "_escala_reloj", None) == self.prefs.escala_letra:
+            return  # se llama 30 veces por segundo al escuchar: la fuente solo cambia con el tamaño de letra
+        self._escala_reloj = self.prefs.escala_letra
         from PySide6.QtGui import QFont, QFontMetrics
 
         fuente = QFont("Consolas")

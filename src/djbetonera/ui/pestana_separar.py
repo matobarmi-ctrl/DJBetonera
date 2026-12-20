@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from .. import separador
 from ..config import Preferencias
+from . import iconos
 from .componentes import Reproductor, abrir_en_explorador, etiqueta, poner_estado
 from .mensajes import Animador
 
@@ -316,7 +317,7 @@ class PestanaSeparar(QWidget):
 
     def _actualizar_boton_escuchar(self, actual: str) -> None:
         sonando = bool(actual) and actual == self._ruta_seleccionada()
-        self.btn_escuchar.setText("■  Detener" if sonando else "▶  Escuchar pista")
+        iconos.poner(self.btn_escuchar, "■  Detener" if sonando else "▶  Escuchar pista")
         self.btn_escuchar.setEnabled(self._ruta_seleccionada() is not None)
 
     def _escuchar(self) -> None:

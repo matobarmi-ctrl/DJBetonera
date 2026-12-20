@@ -158,7 +158,7 @@ class ClipItem(QGraphicsItem):
         else:
             onda = self._onda(w, h) if lista else None
         if onda is not None:
-            p.setBrush(color(base, 1.5 if tema["oscuro"] else 0.6))
+            p.setBrush(color(base, 1.2 if tema["oscuro"] else 0.6))
             p.drawPath(onda)
         else:
             p.setBrush(QBrush(color(base, 1.2, 120), Qt.BDiagPattern))
@@ -691,6 +691,9 @@ class CabeceraPista(QFrame):
         for b in (self.btn_m, self.btn_s, self.btn_x):
             b.setFixedSize(34, 30)
             b.setObjectName("botonPista")
+        from .. import iconos
+
+        iconos.poner(self.btn_x)
         self.btn_m.toggled.connect(lambda v: self.editor.cambiar_pista(self.pista_id, "silencio", v))
         self.btn_s.toggled.connect(lambda v: self.editor.cambiar_pista(self.pista_id, "solo", v))
         self.btn_x.clicked.connect(lambda: self.editor.eliminar_pista(self.pista_id))
