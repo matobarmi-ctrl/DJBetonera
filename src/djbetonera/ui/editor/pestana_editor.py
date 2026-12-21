@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import queue
 import shutil
 import threading
@@ -34,7 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import analisis, config, separador
+from ... import analisis, config
 from ... import mezclador as mz
 from ...audio import SR
 from ...config import Preferencias
@@ -53,22 +54,16 @@ from .linea_tiempo import ALTO_REGLA, ANCHO_CABECERA, Cabeceras, Regla, VistaPis
 IMANES = [("Imán: compás", 4.0), ("Imán: pulso", 1.0), ("Imán: ½ pulso", 0.5), ("Sin imán", 0.0)]
 
 
-def analisis_para(archivo: str, prefs: Preferencias) -> analisis.Analisis:
-    """Las pistas separadas usan el ritmo de su canción original (son idénticas en tiempo)."""
-    ruta = Path(archivo)
-    sep = Path(prefs.carpeta_separadas)
-    try:
-        dentro = sep in ruta.parents
-    except (OSError, ValueError):
-        dentro = False
-    if dentro:
-        nombre = ruta.parent.name
-        base = Path(prefs.carpeta_descargas)
-        if base.is_dir():
-            for p in base.rglob("*"):
-                if p.suffix.lower() in separador.EXTENSIONES_AUDIO and separador.nombre_carpeta(p.stem) == nombre:
-                    return analisis.analizar(p)
-    return analisis.analizar(ruta)
+def analisis_para(archivo: str, prefs: Preferencias, servidor=None) -> analisis.Analisis:
+    """Tempo y primer compás. Con `servidor`, en el proceso aparte (no traba la ventana ni el sonido).
+    Las pistas separadas usan el ritmo de su canción original (son idénticas en tiempo)."""
+    if servidor is not None:
+        from ...editor.servidor import ANALIZAR
+
+        return servidor.llamar(ANALIZAR, str(archivo), prefs.carpeta_separadas, prefs.carpeta_descargas)
+    from ...editor import trabajos
+
+    return trabajos.analizar(str(archivo), prefs.carpeta_separadas, prefs.carpeta_descargas)
 
 
 class TrabajoCancelado(Exception):
@@ -158,6 +153,15 @@ class PestanaEditor(QWidget):
         self.reproductor = reproductor
         self.motor = Motor()
         self.motor.carpeta_separadas = prefs.carpeta_separadas
+        # Lo pesado (ritmo, tempo, efectos, exportar) va a un proceso aparte: así la ventana
+        # y el sonido no se traban (DJB_SIN_PROCESO=1 lo hace todo aquí, para pruebas rápidas).
+        self.servidor = None
+        if os.environ.get("DJB_SIN_PROCESO") != "1":
+            from ...editor.servidor import servidor
+
+            self.servidor = servidor()
+            self.servidor.iniciar()
+            self.motor.servidor = self.servidor
         self.reproduccion = Reproduccion()
         self.colores = self._colores()
         self.historial: list[str] = []
@@ -265,16 +269,24 @@ class PestanaEditor(QWidget):
         self.acc_guardar = menu.addAction("Guardar mezcla…\tCtrl+S", self.guardar_sesion)
         menu.addSeparator()
         self.acc_pistas = menu.addAction("Exportar pistas para Audition…", self.exportar_pistas)
+        menu.addSeparator()
+        self.acc_lista = menu.addAction("Lista de la mezcla (datos de cada tema)…\tCtrl+L", self.mostrar_lista)
+        self.acc_abrir_lista = menu.addAction("Abrir una lista exportada…", self._abrir_lista_dialogo)
         self.acc_pistas.setToolTip("Un WAV por pista, todos del mismo largo y ya sincronizados")
         menu.setToolTipsVisible(True)
         self.btn_archivo.setMenu(menu)
+        self.btn_lista = QPushButton("☰ Lista")
+        self.btn_lista.setToolTip("Ver los datos de cada tema (título, artista, formato, BPM, duración) y "
+                                  "exportarlos como texto (Ctrl+L)")
+        self.btn_lista.setAccessibleName("Lista de la mezcla con los datos de cada tema")
+        self.btn_lista.clicked.connect(self.mostrar_lista)
         self.btn_exportar = QPushButton("💾 Exportar mezcla…")
         self.btn_exportar.setObjectName("principal")
         self.btn_exportar.setProperty("compacto", True)
         from PySide6.QtWidgets import QSizePolicy as _Pol
 
         self.btn_exportar.setSizePolicy(_Pol.Fixed, _Pol.Fixed)
-        for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_archivo):
+        for b in (self.btn_armar, self.btn_pista, self.btn_deshacer, self.btn_rehacer, self.btn_archivo, self.btn_lista):
             b.setObjectName("botonCompacto")
             a.addWidget(b)
         a.addStretch(1)
@@ -372,6 +384,7 @@ class PestanaEditor(QWidget):
         QShortcut(QKeySequence("S"), self.vista, context=ctx, activated=self.dividir_clip)
         QShortcut(QKeySequence("Ctrl+S"), self, context=ctx, activated=self.guardar_sesion)
         QShortcut(QKeySequence("Ctrl+E"), self, context=ctx, activated=self.exportar_mezcla)
+        QShortcut(QKeySequence("Ctrl+L"), self, context=ctx, activated=self.mostrar_lista)
         QShortcut(QKeySequence("Escape"), self, context=ctx, activated=self.cancelar_trabajo)
         QShortcut(QKeySequence("T"), self.vista, context=ctx, activated=self.marcar_ritmo)
         QShortcut(QKeySequence("M"), self.vista, context=ctx, activated=self.btn_metronomo.toggle)
@@ -548,6 +561,7 @@ class PestanaEditor(QWidget):
             poner_estado(self.lbl_estado, "Rehecho.")
 
     def recargar_todo(self) -> None:
+        self._refrescar_lista()
         self.spin_bpm.blockSignals(True)
         self.spin_bpm.setValue(self.sesion.bpm)
         self.spin_bpm.blockSignals(False)
@@ -562,6 +576,7 @@ class PestanaEditor(QWidget):
 
     def sesion_editada(self, rehacer_audio: bool = True) -> None:
         """Llamar después de cualquier cambio (el historial se guarda ANTES del cambio)."""
+        self._refrescar_lista()
         self.vista.reconstruir()
         if rehacer_audio:
             self.preparar_todo()
@@ -572,7 +587,15 @@ class PestanaEditor(QWidget):
 
     def al_mover_clip(self, clip_id: int) -> None:
         self.vista.ajustar_escena()
-        self._actualizar_reproduccion()
+        # Al arrastrar llegan decenas de movimientos por segundo: el sonido se actualiza
+        # como mucho cada 80 ms (antes, en cada movimiento, revisando el disco).
+        if not hasattr(self, "_temporizador_mover"):
+            self._temporizador_mover = QTimer(self)
+            self._temporizador_mover.setSingleShot(True)
+            self._temporizador_mover.setInterval(80)
+            self._temporizador_mover.timeout.connect(self._actualizar_reproduccion)
+        if not self._temporizador_mover.isActive():
+            self._temporizador_mover.start()
         if self.vista.seleccionado() == clip_id:
             self._seleccion(clip_id)
 
@@ -723,7 +746,7 @@ class PestanaEditor(QWidget):
         for d in datos:
             if d["tipo"] == "cancion":
                 try:
-                    a = analisis_para(d["archivo"], self.prefs)
+                    a = analisis_para(d["archivo"], self.prefs, self.servidor)
                     resultados.append((d, a, None))
                 except (OSError, ValueError) as e:
                     resultados.append((d, None, str(e)))
@@ -811,7 +834,7 @@ class PestanaEditor(QWidget):
         for a in archivos:
             self.trabajador.revisar()
             try:
-                resultado.append((a, analisis_para(a, self.prefs)))
+                resultado.append((a, analisis_para(a, self.prefs, self.servidor)))
             except (OSError, ValueError):
                 pass
         return resultado, opciones
@@ -1163,15 +1186,70 @@ class PestanaEditor(QWidget):
         except (OSError, ValueError, TypeError, KeyError):
             poner_estado(self.lbl_estado, "✖ No se pudo abrir ese archivo.", "error")
             return
+        self._usar_sesion(s, Path(ruta))
+
+    def _usar_sesion(self, s: Sesion, ruta: Path | None) -> str:
+        """Reemplaza la mezcla abierta (se puede volver atrás con Ctrl+Z). Devuelve el aviso de archivos faltantes."""
         faltan = sorted({c.nombre for c in s.clips if not Path(c.archivo).exists()})
         self.guardar_historial()
         self.sesion = s
         self.sesion.carpeta_separadas = self.prefs.carpeta_separadas
-        self.ruta_sesion = Path(ruta)
+        self.ruta_sesion = ruta if ruta is not None and ruta.suffix == EXTENSION else None
         self.buscar(0)
         self.recargar_todo()
+        aviso = ("✖ No se encuentran: " + ", ".join(faltan)) if faltan else ""
+        if aviso:
+            poner_estado(self.lbl_estado, aviso, "error")
+        return aviso
+
+    # ============================================================ lista
+    def mostrar_lista(self) -> None:
+        if getattr(self, "ventana_lista", None) is None:
+            from .ventana_lista import VentanaLista
+
+            self.ventana_lista = VentanaLista(self)
+        self.ventana_lista.show()
+        self.ventana_lista.raise_()
+        self.ventana_lista.activateWindow()
+
+    def _refrescar_lista(self) -> None:
+        v = getattr(self, "ventana_lista", None)
+        if v is not None and v.isVisible():
+            v._programar()
+
+    def _abrir_lista_dialogo(self) -> None:
+        self.mostrar_lista()
+        self.ventana_lista.abrir()
+
+    def abrir_lista(self, ruta: str) -> tuple[str, str]:
+        """Abre una lista exportada (o una mezcla guardada). Devuelve (mensaje, tipo) para mostrar."""
+        from ... import listas
+
+        try:
+            leido = listas.leer(ruta)
+        except (OSError, ValueError, TypeError, KeyError):
+            return "✖ No se pudo leer ese archivo.", "error"
+        if isinstance(leido, Sesion):
+            aviso = self._usar_sesion(leido, Path(ruta))
+            mensaje = f"✔ Lista abierta: {len(leido.clips)} temas, en el mismo orden y con sus cambios."
+            if aviso:
+                return f"{mensaje}  {aviso}", "error"
+            poner_estado(self.lbl_estado, mensaje, "exito")
+            return mensaje, "exito"
+        existentes = [a for a in leido if Path(a).exists()]
+        faltan = len(leido) - len(existentes)
+        if not existentes:
+            return "✖ Esa lista no nombra ninguna canción que esté en este PC.", "error"
+        datos = [{"archivo": a, "tipo": "cancion"} for a in existentes]
+        pista = self.sesion.pistas[0].id if self.sesion.pistas else None
+        if pista is None:
+            return "✖ Agrega una pista primero.", "error"
+        fin = max((c.fin_pulsos(self.sesion.bpm) for c in self.sesion.clips), default=0.0)
+        self.soltar(datos, self.vista.imantar(fin) if self.vista.unidad_iman else fin, pista)
+        mensaje = f"Agregando {len(existentes)} canciones de la lista, una tras otra…"
         if faltan:
-            poner_estado(self.lbl_estado, "✖ No se encuentran: " + ", ".join(faltan), "error")
+            mensaje += f" ({faltan} no están en este PC)"
+        return mensaje, "normal"
 
     def _puede_exportar(self) -> bool:
         """Solo se exporta con todos los clips preparados (antes podía salir una mezcla incompleta)."""
@@ -1213,8 +1291,15 @@ class PestanaEditor(QWidget):
         self.animo.iniciar("exportar")
         poner_estado(self.lbl_estado, "Exportando la mezcla…  (Esc o «Cancelar» para detener)")
         revisar = self.trabajador.revisar
-        self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato,
-                                                                   avisar=lambda p, m: revisar())))
+        if self.servidor is not None:
+            from ...editor.servidor import EXPORTAR
+
+            json_sesion, sep, srv = copia.a_json(), self.motor.carpeta_separadas, self.servidor
+            self.trabajador.encargar("exportado", lambda: srv.llamar(EXPORTAR, json_sesion, sep, ruta, formato,
+                                                                     revisar=revisar))
+        else:
+            self.trabajador.encargar("exportado", lambda: str(exportar(copia, self.motor, ruta, formato,
+                                                                       avisar=lambda p, m: revisar())))
         self._mostrar_cancelar()
 
     def exportar_pistas(self) -> None:
@@ -1238,6 +1323,11 @@ class PestanaEditor(QWidget):
 
         def trabajo() -> str:
             try:
+                if self.servidor is not None:
+                    from ...editor.servidor import EXPORTAR_PISTAS
+
+                    return self.servidor.llamar(EXPORTAR_PISTAS, copia.a_json(), self.motor.carpeta_separadas,
+                                                str(carpeta), revisar=revisar)[0]
                 return str(exportar_pistas(copia, self.motor, carpeta, avisar=lambda p, m: revisar())[0])
             except TrabajoCancelado:
                 if not ya_existia:  # no dejar una carpeta a medias
@@ -1293,7 +1383,11 @@ class PestanaEditor(QWidget):
         self.reproduccion.detener()
         self.guardar_ahora()
         self.trabajador.cancelar(avisar_pendientes=False)  # que una exportación larga no siga
+        if self.servidor is not None:
+            self.servidor.cancelar()
         self.trabajador.terminar()
+        if self.servidor is not None:
+            self.servidor.cerrar()
 
     def esperar_preparados(self, segundos: float = 120) -> None:
         """Solo para pruebas automáticas."""

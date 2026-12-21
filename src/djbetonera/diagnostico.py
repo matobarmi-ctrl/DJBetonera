@@ -126,6 +126,27 @@ def ejecutar() -> int:
             assert armado is not None
             return f"exportación del editor OK ({ruta.stat().st_size // 1024} KB)"
 
+    def _proceso_aparte():
+        import numpy as np
+
+        from . import audio
+        from .editor import servidor as srv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            n = audio.SR * 20
+            x = np.zeros((2, n), np.float32)
+            for i in range(0, n, audio.SR // 2):  # 120 BPM
+                x[:, i:i + 300] = 0.8
+            ruta = audio.guardar(x, Path(tmp) / "ritmo.flac", "FLAC")
+            s = srv.Servidor()
+            try:
+                a = s.llamar(srv.ANALIZAR, str(ruta))
+                largo = s.llamar(srv.PREPARAR, [str(ruta)], a.primer_compas, a.bpm, 128.0, 0,
+                                 str(Path(tmp) / "listo.npy"))
+            finally:
+                s.cerrar()
+            return f"proceso de trabajo OK ({a.bpm:.0f} BPM, {largo / audio.SR:.1f} s al tempo)"
+
     revisar("yt-dlp", _ytdlp)
     revisar("FFmpeg", lambda: _binario("ffmpeg"))
     revisar("Deno", lambda: _binario("deno"))
@@ -135,6 +156,7 @@ def ejecutar() -> int:
     revisar("Salida de sonido", _sonido)
     revisar("Biblioteca de efectos", _efectos)
     revisar("Editor multipista", _editor)
+    revisar("Proceso de trabajo aparte", _proceso_aparte)
 
     informe = "\n".join(lineas) + f"\n\nRESULTADO: {'TODO BIEN' if ok else 'HAY PROBLEMAS'}\n"
     destino = config.carpeta_datos_app() / "diagnostico.txt"

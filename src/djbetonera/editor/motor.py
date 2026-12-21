@@ -93,10 +93,9 @@ class Motor:
         self._candado = threading.Lock()
         self._claves: dict[tuple, tuple[float, str]] = {}  # caché corta de clave_fuente
         self.carpeta_separadas = ""
-        # quién prepara las canciones: en la app, un proceso aparte (servidor.py); en pruebas, aquí mismo
-        from .preparacion import preparar_a_disco
-
-        self.preparador = lambda *a: preparar_a_disco(*a)
+        # El trabajo pesado (ajustar al tempo, efectos) corre en un proceso aparte cuando hay
+        # `servidor` (en la app); sin él (pruebas, o dentro del mismo proceso aparte), aquí mismo.
+        self.servidor = None
 
     # ------------------------------------------------------------ claves
     VIGENCIA_CLAVE_S = 2.0
@@ -194,6 +193,16 @@ class Motor:
             self._fuentes[clave], self._picos[clave] = datos, picos
         return datos
 
+    def preparador(self, archivos, primer_compas, bpm_fuente, bpm, tono, ruta, avisar=None) -> int:
+        if self.servidor is not None:
+            from .servidor import PREPARAR
+
+            return self.servidor.llamar(PREPARAR, archivos, primer_compas, bpm_fuente, bpm, tono, ruta,
+                                        avisar=avisar)
+        from .preparacion import preparar_a_disco
+
+        return preparar_a_disco(archivos, primer_compas, bpm_fuente, bpm, tono, ruta, avisar)
+
     def _abrir_cache(self, ruta: Path, ruta_picos: Path, clave: str) -> np.ndarray | None:
         from .preparacion import leer_largo
 
@@ -231,8 +240,28 @@ class Motor:
             return
         a = int(round(c.desde * SR))
         b = a + int(round(c.duracion * SR))
-        tramo = np.ascontiguousarray(fuente[:, a:b], dtype=np.float32)
-        procesado = mz.aplicar_efecto(tramo, c.efecto, bpm).astype(np.float32)
+        ruta = carpeta_cache() / f"{clave}.fx.npy"
+        procesado = None
+        if ruta.exists():
+            try:
+                procesado = np.load(ruta, mmap_mode="r")
+            except (OSError, ValueError):
+                procesado = None
+        if procesado is None:
+            if self.servidor is not None:
+                from .servidor import EFECTO
+
+                ruta_fuente = carpeta_cache() / f"{self.clave_fuente(c, bpm)}.npy"
+                self.servidor.llamar(EFECTO, str(ruta_fuente), int(fuente.shape[1]), a, b, c.efecto, bpm, str(ruta))
+                procesado = np.load(ruta, mmap_mode="r")
+            else:
+                tramo = np.ascontiguousarray(fuente[:, a:b], dtype=np.float32)
+                procesado = mz.aplicar_efecto(tramo, c.efecto, bpm).astype(np.float32)
+                try:
+                    np.save(ruta.with_name(ruta.stem + ".parcial.npy"), procesado)
+                    os.replace(ruta.with_name(ruta.stem + ".parcial.npy"), ruta)
+                except OSError:
+                    pass
         with self._candado:
             self._procesados[clave] = procesado
             # límite por tamaño (no por cantidad): se descartan los menos usados

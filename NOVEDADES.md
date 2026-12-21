@@ -1,5 +1,25 @@
 # Novedades de DJ Betonera
 
+## 0.8.0
+- **☰ Lista de la mezcla** (idea 879cd73b): nueva ventana en el editor (botón «☰ Lista» o Ctrl+L) con cada tema
+  en el orden en que suena: título, artista, formato y calidad, BPM original, duración, dónde entra, en qué pista y
+  qué se le hizo (tempo, tono, versión, efecto, volumen, entradas y salidas suaves, recortes). Doble clic en una
+  fila lleva a ese tema.
+  - **Exportar lista**: guarda un archivo de **texto** fácil de leer o una planilla **Excel (CSV)**.
+  - **Abrir lista**: el archivo de texto exportado vuelve a abrir la mezcla exactamente igual (orden, tempo,
+    cortes y efectos). Una lista CSV o hecha a mano agrega sus canciones una tras otra, ya al ritmo.
+- **Sin cortes ni trabas al trabajar**: detectar el ritmo, ajustar las canciones al tempo, aplicar efectos y
+  exportar ahora se hacen en un **proceso aparte, con prioridad baja**. Antes, al agregar una canción la ventana y
+  el sonido podían quedar congelados varios segundos (medido: hasta 3,5 s en un PC rápido); ahora la ventana sigue
+  respondiendo y la mezcla sigue sonando mientras tanto.
+- Los efectos (eco, reverb, radio) se guardan en disco en vez de en la memoria: usan menos RAM y no se recalculan
+  al abrir de nuevo la mezcla.
+- Al arrastrar un clip, el sonido se actualiza como mucho cada 80 ms (antes, en cada movimiento del mouse, revisando
+  el disco).
+- Exportar y cancelar siguen funcionando igual; si se cancela, no queda un archivo a medias.
+- Corrección: abrir otra mezcla ya no puede dar un error al redibujar la línea de tiempo.
+- El autodiagnóstico revisa también el proceso de trabajo aparte.
+
 ## 0.7.0
 - **Más espacio para mezclar** (un punto medio entre la app de antes y Audition): el editor tiene una sola barra
   de herramientas arriba, la línea de tiempo al centro y abajo el transporte (Escuchar, Detener, reloj) junto con

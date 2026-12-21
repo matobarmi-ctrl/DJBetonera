@@ -73,7 +73,10 @@ class ClipItem(QGraphicsItem):
     @property
     def ancho(self) -> float:
         s = self.vista.editor.sesion
-        return max(4.0, self.clip.duracion * s.bpm / 60.0 * self.vista.px_pulso)
+        c = self.clip
+        if c is None:  # el clip ya no existe (se abrió otra mezcla): se quita en el próximo reconstruir
+            return 4.0
+        return max(4.0, c.duracion * s.bpm / 60.0 * self.vista.px_pulso)
 
     def sincronizar(self) -> None:
         c = self.clip
