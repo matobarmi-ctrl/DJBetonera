@@ -1,5 +1,12 @@
 # Novedades de DJ Betonera
 
+## Próxima versión
+- **Información de los temas** (menú «📁 Mezcla»): una ventana muestra cada canción de la mezcla en el orden en que
+  suena, con título, artista, formato, BPM, duración y los cambios que le hiciste.
+- **Lista en archivo de texto**: esa información se guarda en un .txt que se lee en el Bloc de notas. Con el mismo
+  archivo («Abrir mezcla o lista…») vuelven las canciones al editor, en el mismo orden y con los mismos cambios.
+  Si una canción cambió de carpeta, la app la busca por su nombre. (Idea 879cd73b)
+
 ## 0.7.0
 - **Más espacio para mezclar** (un punto medio entre la app de antes y Audition): el editor tiene una sola barra
   de herramientas arriba, la línea de tiempo al centro y abajo el transporte (Escuchar, Detener, reloj) junto con
