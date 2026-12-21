@@ -39,7 +39,7 @@ from ... import mezclador as mz
 from ...audio import SR
 from ...config import Preferencias
 from .. import iconos
-from ...editor import armado
+from ...editor import armado, lista
 from ...editor.motor import Motor, exportar
 from ...editor.reproduccion import Reproduccion
 from ...editor.sesion import EXTENSION, Clip, Sesion
@@ -261,9 +261,11 @@ class PestanaEditor(QWidget):
 
         menu = QMenu(self.btn_archivo)
         self.acc_nueva = menu.addAction("Nueva mezcla", self.nueva_sesion)
-        self.acc_abrir = menu.addAction("Abrir mezcla guardada…", self.abrir_sesion)
+        self.acc_abrir = menu.addAction("Abrir mezcla o lista…", self.abrir_sesion)
         self.acc_guardar = menu.addAction("Guardar mezcla…\tCtrl+S", self.guardar_sesion)
         menu.addSeparator()
+        self.acc_temas = menu.addAction("Información de los temas…", self.ver_temas)
+        self.acc_temas.setToolTip("Título, artista, formato, BPM y duración de cada canción, y lista en texto")
         self.acc_pistas = menu.addAction("Exportar pistas para Audition…", self.exportar_pistas)
         self.acc_pistas.setToolTip("Un WAV por pista, todos del mismo largo y ya sincronizados")
         menu.setToolTipsVisible(True)
@@ -672,6 +674,8 @@ class PestanaEditor(QWidget):
             self.preparar_todo()  # por si el clip cambió mientras se preparaba
         elif tipo == "analizado":
             self._recibir_analisis(estado, dato)
+        elif tipo == "temas":
+            self._mostrar_temas(estado, dato)
         elif tipo == "armado":
             self._mostrar_cancelar()
             self._recibir_armado(estado, dato)
@@ -1155,23 +1159,71 @@ class PestanaEditor(QWidget):
 
     def abrir_sesion(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir una mezcla", self.prefs.carpeta_mezclas,
-                                              f"Mezcla de DJ Betonera (*{EXTENSION})")
-        if not ruta:
-            return
+                                              f"Mezcla o lista de DJ Betonera (*{EXTENSION} *{lista.EXTENSION_LISTA})")
+        if ruta:
+            self.cargar_mezcla(ruta)
+
+    def cargar_mezcla(self, ruta: str) -> None:
+        """Abre una mezcla (.djbsesion) o una lista de temas en texto (.txt). Se puede deshacer."""
+        es_lista = ruta.lower().endswith(lista.EXTENSION_LISTA)
         try:
-            s = Sesion.abrir(ruta)
-        except (OSError, ValueError, TypeError, KeyError):
-            poner_estado(self.lbl_estado, "✖ No se pudo abrir ese archivo.", "error")
+            s = lista.abrir(ruta) if es_lista else Sesion.abrir(ruta)
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            detalle = str(e) if es_lista and type(e) is ValueError else "No se pudo abrir ese archivo."
+            poner_estado(self.lbl_estado, f"✖ {detalle}", "error")
             return
+        if es_lista:
+            lista.reubicar(s, [self.prefs.carpeta_descargas, self.prefs.carpeta_separadas])
         faltan = sorted({c.nombre for c in s.clips if not Path(c.archivo).exists()})
         self.guardar_historial()
         self.sesion = s
         self.sesion.carpeta_separadas = self.prefs.carpeta_separadas
-        self.ruta_sesion = Path(ruta)
+        # al guardar una mezcla que vino de una lista no se debe escribir encima del .txt
+        self.ruta_sesion = Path(ruta).with_suffix(EXTENSION) if es_lista else Path(ruta)
         self.buscar(0)
         self.recargar_todo()
         if faltan:
             poner_estado(self.lbl_estado, "✖ No se encuentran: " + ", ".join(faltan), "error")
+
+    # ============================================ información de los temas
+    def ver_temas(self) -> None:
+        poner_estado(self.lbl_estado, "Leyendo la información de los temas…")
+        archivos = list(dict.fromkeys(c.archivo for c in lista.en_orden(self.sesion)))
+        self.trabajador.encargar("temas", self._leer_fichas, archivos, self.prefs.carpeta_separadas)
+
+    @staticmethod
+    def _leer_fichas(archivos: list[str], carpeta_separadas: str) -> dict:
+        return {a: lista.ficha_de(a, carpeta_separadas) for a in archivos}
+
+    def _mostrar_temas(self, estado, dato) -> None:
+        if estado != "ok":
+            poner_estado(self.lbl_estado, f"✖ No se pudo leer la información: {dato[0]}", "error")
+            return
+        from .temas import VentanaTemas
+
+        poner_estado(self.lbl_estado, "")
+        dlg = VentanaTemas(self.sesion, dato, self)
+        dlg.btn_guardar.clicked.connect(lambda: self.guardar_lista(dato, dlg))
+        dlg.btn_cargar.clicked.connect(lambda: (dlg.accept(), self.abrir_sesion()))
+        dlg.exec()
+        dlg.deleteLater()
+
+    def guardar_lista(self, fichas: dict, dlg) -> None:
+        carpeta = Path(self.prefs.carpeta_mezclas)
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+            ruta, _ = QFileDialog.getSaveFileName(
+                dlg, "Guardar la lista de temas", str(carpeta / f"Lista de temas {datetime.now():%Y-%m-%d %H%M}.txt"),
+                f"Archivo de texto (*{lista.EXTENSION_LISTA})")
+            if not ruta:
+                return
+            if not ruta.lower().endswith(lista.EXTENSION_LISTA):
+                ruta += lista.EXTENSION_LISTA
+            lista.guardar(self.sesion, fichas, ruta)
+        except OSError as e:
+            poner_estado(dlg.lbl_estado, f"✖ No se pudo guardar la lista: {e}", "error")
+            return
+        poner_estado(dlg.lbl_estado, f"✔ Lista guardada: {Path(ruta).name}", "exito")
 
     def _puede_exportar(self) -> bool:
         """Solo se exporta con todos los clips preparados (antes podía salir una mezcla incompleta)."""

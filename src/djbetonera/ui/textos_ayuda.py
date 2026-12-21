@@ -109,8 +109,8 @@ def aplicar(v: "VentanaPrincipal") -> None:
     ayuda(e.btn_deshacer, "Deshacer", "Vuelve atrás el último cambio. Puedes deshacer muchas veces. Atajo: Ctrl+Z.")
     ayuda(e.btn_rehacer, "Rehacer", "Vuelve a aplicar lo que deshiciste. Atajo: Ctrl+Y.")
     ayuda(e.btn_archivo, "Menú de la mezcla",
-          "Empezar una mezcla nueva, abrir una guardada, guardarla con un nombre (Ctrl+S) o exportar cada pista "
-          "por separado para Audition. La mezcla también se guarda sola mientras trabajas.")
+          "Empezar una mezcla nueva, abrir una guardada, guardarla con un nombre (Ctrl+S), ver la información "
+          "de los temas (y guardarla en texto) o exportar cada pista por separado para Audition. La mezcla también se guarda sola mientras trabajas.")
     ayuda(e.btn_exportar, "Exportar mezcla",
           "Crea el archivo final de audio (MP3, FLAC o WAV) con todo mezclado, listo para escuchar donde quieras. Atajo: Ctrl+E.")
     ayuda(e.btn_cancelar, "Cancelar", "Detiene la exportación o el armado automático en curso. Atajo: Esc.")
