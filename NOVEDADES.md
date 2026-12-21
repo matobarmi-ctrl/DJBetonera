@@ -1,6 +1,6 @@
 # Novedades de DJ Betonera
 
-## Próxima versión
+## 0.8.0
 - **Información de los temas** (menú «📁 Mezcla»): una ventana muestra cada canción de la mezcla en el orden en que
   suena, con título, artista, formato, BPM, duración y los cambios que le hiciste.
 - **Lista en archivo de texto**: esa información se guarda en un .txt que se lee en el Bloc de notas. Con el mismo
