@@ -10,6 +10,8 @@ for paquete in ("audio_separator", "yt_dlp_ejs", "librosa", "onnxruntime", "diff
 hiddenimports += collect_submodules("yt_dlp")
 hiddenimports += ["djbetonera.separador", "djbetonera.diagnostico", "djbetonera.mezclador",
                   "djbetonera.analisis", "djbetonera.tareas", "djbetonera.editor.motor",
+                  "djbetonera.editor.servidor", "djbetonera.editor.trabajos", "djbetonera.editor.preparacion",
+                  "djbetonera.listas",
                   "PySide6.QtMultimedia", "_sounddevice_data"]
 
 # Binarios y modelos incluidos (los descarga el flujo de compilación)
