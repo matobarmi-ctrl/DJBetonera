@@ -1,5 +1,13 @@
 # Novedades de DJ Betonera
 
+## Próxima versión (sin publicar)
+- **Música de tu PC en la biblioteca** (editor, botón 📂 bajo la lista): agrega una carpeta completa (con sus
+  subcarpetas) o elige varias canciones a la vez (Ctrl o Mayús). Aparecen en «💻 Música de mi PC», justo bajo
+  «Mis canciones», y se arrastran o se ponen en una pista igual que las descargadas. Nada se copia ni se mueve;
+  la app recuerda las carpetas para la próxima vez. Clic derecho en una carpeta para quitarla (no borra nada).
+- **Información del tema elegido**: al elegir una canción de la biblioteca, debajo de la lista se ve su título,
+  artista, formato y duración, sin trabar la ventana. (Idea 4945effc)
+
 ## 0.8.0
 - **Información de los temas** (menú «📁 Mezcla»): una ventana muestra cada canción de la mezcla en el orden en que
   suena, con título, artista, formato, BPM, duración y los cambios que le hiciste.
