@@ -136,6 +136,9 @@ class Preferencias:
     volumen: int = 80  # 0–100
     silencio: bool = False
     correo_recomendaciones: str = "ma.tobar.mi@gmail.com"  # a quién se envían las ideas e informes
+    # música propia del PC que se ve en la biblioteca del editor (idea 4945effc)
+    carpetas_biblioteca: list[str] = field(default_factory=list)
+    canciones_biblioteca: list[str] = field(default_factory=list)
 
     @classmethod
     def ruta(cls) -> Path:
@@ -149,6 +152,9 @@ class Preferencias:
             prefs = cls(**validos)
         except (OSError, ValueError, TypeError):
             return cls()
+        for campo in ("carpetas_biblioteca", "canciones_biblioteca"):  # un archivo editado a mano no rompe nada
+            valor = getattr(prefs, campo)
+            setattr(prefs, campo, [str(x) for x in valor if isinstance(x, str) and x] if isinstance(valor, list) else [])
         # 0.6.x guardaba el correo anterior de Matías (o vacío): pasar al actual
         if prefs.correo_recomendaciones.strip().lower() in ("", "matias.shen99@gmail.com"):
             prefs.correo_recomendaciones = cls.__dataclass_fields__["correo_recomendaciones"].default

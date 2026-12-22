@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFileDialog,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -19,11 +23,49 @@ from PySide6.QtWidgets import (
 
 from ... import config, separador
 from .. import iconos
+from ...editor.lista import Ficha, ficha_de, reloj
 from ..componentes import Reproductor
+from ..hilos import HiloFondo
 from .linea_tiempo import MIME
 
 ROL_ARCHIVO = Qt.UserRole
 ROL_TIPO = Qt.UserRole + 1
+ROL_CARPETA_PC = Qt.UserRole + 2  # carpeta (o "sueltas") agregada desde el PC, para poder quitarla
+SUELTAS = "__sueltas__"
+MAX_ARCHIVOS_CARPETA = 3000  # una carpeta enorme (todo el disco) no debe trabar la biblioteca
+FILTRO_AUDIO = "Audio (" + " ".join(f"*{e}" for e in sorted(separador.EXTENSIONES_AUDIO)) + ")"
+
+
+def audios_en(carpeta: Path | str, limite: int = MAX_ARCHIVOS_CARPETA) -> list[Path]:
+    """Canciones de una carpeta y sus subcarpetas, ordenadas por ruta. Nunca falla."""
+    encontrados: list[Path] = []
+    for raiz, dirs, archivos in os.walk(carpeta, onerror=lambda _e: None):
+        dirs.sort(key=str.lower)
+        for nombre in sorted(archivos, key=str.lower):
+            if Path(nombre).suffix.lower() in separador.EXTENSIONES_AUDIO:
+                encontrados.append(Path(raiz) / nombre)
+                if len(encontrados) >= limite:
+                    return encontrados
+    return encontrados
+
+
+def texto_ficha(f: Ficha) -> str:
+    linea1 = f.titulo + (f" — {f.artista}" if f.artista else "")
+    partes = [f.formato or "?", reloj(f.duracion) if f.duracion else "duración ?"]
+    return f"{linea1}\n{'  ·  '.join(partes)}  ·  BPM: al ponerla en una pista"
+
+
+class HiloFicha(HiloFondo):
+    """Lee título, artista, formato y duración sin trabar la ventana (ffprobe puede tardar)."""
+
+    listo = Signal(str, object)
+
+    def __init__(self, ruta: str, carpeta_separadas: str):
+        super().__init__()
+        self.ruta, self.carpeta_separadas = ruta, carpeta_separadas
+
+    def run(self) -> None:
+        self.listo.emit(self.ruta, ficha_de(self.ruta, self.carpeta_separadas))
 
 
 def carpeta_efectos() -> Path:
@@ -71,6 +113,15 @@ class Biblioteca(QWidget):
         self.arbol.customContextMenuRequested.connect(self._menu)
         self.pistas_disponibles = lambda: []  # el editor la reemplaza: [(id, nombre)]
         lay.addWidget(self.arbol, 1)
+        # ficha del tema elegido (idea 4945effc): se ve bajo la lista, sin abrir nada
+        self.ficha = QLabel("Elige una canción para ver su información.")
+        self.ficha.setObjectName("fichaBiblioteca")
+        self.ficha.setWordWrap(True)
+        self.ficha.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.ficha.setAccessibleName("Información de la canción elegida")
+        lay.addWidget(self.ficha)
+        self._hilos_ficha: list[HiloFicha] = []
+        self._ficha_pedida = ""
         fila = QHBoxLayout()
         self.btn_escuchar = QPushButton("▶ Escuchar")
         self.btn_escuchar.setToolTip("Escuchar el elemento elegido (o doble clic)")
@@ -86,7 +137,15 @@ class Biblioteca(QWidget):
         self.btn_actualizar.setAccessibleName("Actualizar la lista")
         self.btn_actualizar.clicked.connect(self.recargar)
         fila.addWidget(self.btn_actualizar)
-        for b in (self.btn_escuchar, self.btn_agregar, self.btn_actualizar):
+        self.btn_musica_pc = QPushButton("📂")
+        self.btn_musica_pc.setToolTip("Agregar música de tu PC a la biblioteca: una carpeta completa o varias canciones")
+        self.btn_musica_pc.setAccessibleName("Agregar música de mi PC")
+        menu_pc = QMenu(self.btn_musica_pc)
+        menu_pc.addAction("Agregar una carpeta completa…", self.agregar_carpeta_pc)
+        menu_pc.addAction("Elegir canciones (varias a la vez)…", self.agregar_canciones_pc)
+        self.btn_musica_pc.setMenu(menu_pc)
+        fila.addWidget(self.btn_musica_pc)
+        for b in (self.btn_escuchar, self.btn_agregar, self.btn_actualizar, self.btn_musica_pc):
             b.setObjectName("botonCompacto")
         self.arbol.setToolTip("Arrastra a una pista, o elige y presiona «A la pista» (Enter)")
         self.arbol.installEventFilter(self)
@@ -168,6 +227,39 @@ class Biblioteca(QWidget):
                 for p in self._audios(cat):
                     self._hoja(sg, p, "efecto")
         g3.setExpanded(True)
+        # 4) música propia del PC (idea 4945effc)
+        carpetas = list(getattr(self.prefs, "carpetas_biblioteca", []) or [])
+        sueltas = list(getattr(self.prefs, "canciones_biblioteca", []) or [])
+        if carpetas or sueltas:
+            g4 = self._grupo("💻 Música de mi PC")
+            g4.setToolTip(0, "Clic derecho en una carpeta para quitarla de la biblioteca (no se borra nada)")
+            for c in carpetas:
+                carpeta = Path(c)
+                existe = carpeta.is_dir()
+                sg = QTreeWidgetItem([carpeta.name or str(carpeta) if existe else f"{carpeta.name or c} (no se encuentra)"])
+                sg.setFlags(sg.flags() & ~Qt.ItemIsDragEnabled)
+                sg.setData(0, ROL_CARPETA_PC, c)
+                sg.setToolTip(0, c)
+                g4.addChild(sg)
+                for p in audios_en(carpeta) if existe else []:
+                    rel = p.relative_to(carpeta)
+                    texto = p.stem if len(rel.parts) == 1 else f"{p.stem}  ({rel.parent.as_posix()})"
+                    self._hoja(sg, p, "cancion", texto)
+                sg.setExpanded(True)
+            if sueltas:
+                sg = QTreeWidgetItem(["Canciones elegidas"])
+                sg.setFlags(sg.flags() & ~Qt.ItemIsDragEnabled)
+                sg.setData(0, ROL_CARPETA_PC, SUELTAS)
+                g4.addChild(sg)
+                for s in sueltas:
+                    p = Path(s)
+                    self._hoja(sg, p, "cancion", p.stem if p.is_file() else f"{p.stem} (no se encuentra)")
+                sg.setExpanded(True)
+            # justo bajo «Mis canciones», para no tener que bajar hasta después de los efectos
+            self.arbol.insertTopLevelItem(1, self.arbol.takeTopLevelItem(self.arbol.indexOfTopLevelItem(g4)))
+            g4.setExpanded(True)
+            for i in range(g4.childCount()):
+                g4.child(i).setExpanded(True)
         self._filtrar(self.buscador.text())
         self._actualizar_botones()
 
@@ -197,10 +289,61 @@ class Biblioteca(QWidget):
     def seleccion_canciones(self) -> list[str]:
         return [d["archivo"] for d in self._seleccion() if d["tipo"] == "cancion"]
 
-    def _menu(self, punto) -> None:
-        from PySide6.QtWidgets import QMenu
+    # ---------------------------------------------------- música del PC
+    def agregar_carpetas(self, carpetas: list[str]) -> int:
+        """Agrega carpetas a la biblioteca (sin copiar nada). Devuelve cuántas eran nuevas."""
+        actuales = list(getattr(self.prefs, "carpetas_biblioteca", []) or [])
+        nuevas = [str(Path(c)) for c in carpetas if c and str(Path(c)) not in actuales]
+        if nuevas:
+            self.prefs.carpetas_biblioteca = actuales + nuevas
+            self.prefs.guardar()
+            self.recargar()
+        return len(nuevas)
 
+    def agregar_canciones(self, archivos: list[str]) -> int:
+        actuales = list(getattr(self.prefs, "canciones_biblioteca", []) or [])
+        nuevas = []
+        for a in archivos:
+            ruta = str(Path(a))
+            if a and Path(a).suffix.lower() in separador.EXTENSIONES_AUDIO and ruta not in actuales + nuevas:
+                nuevas.append(ruta)
+        if nuevas:
+            self.prefs.canciones_biblioteca = actuales + nuevas
+            self.prefs.guardar()
+            self.recargar()
+        return len(nuevas)
+
+    def quitar_de_pc(self, clave: str) -> None:
+        """Quita una carpeta (o todas las canciones elegidas) de la biblioteca. No borra archivos."""
+        if clave == SUELTAS:
+            self.prefs.canciones_biblioteca = []
+        else:
+            self.prefs.carpetas_biblioteca = [c for c in self.prefs.carpetas_biblioteca if c != clave]
+        self.prefs.guardar()
+        self.recargar()
+
+    def agregar_carpeta_pc(self) -> None:
+        inicio = (self.prefs.carpetas_biblioteca or [str(Path.home() / "Music")])[-1]
+        ruta = QFileDialog.getExistingDirectory(self, "Elige la carpeta con tu música", inicio)
+        if ruta:
+            self.agregar_carpetas([ruta])
+
+    def agregar_canciones_pc(self) -> None:
+        sueltas = self.prefs.canciones_biblioteca
+        inicio = str(Path(sueltas[-1]).parent) if sueltas else str(Path.home() / "Music")
+        rutas, _ = QFileDialog.getOpenFileNames(self, "Elige las canciones (Ctrl o Mayús para elegir varias)",
+                                                inicio, FILTRO_AUDIO)
+        if rutas:
+            self.agregar_canciones(rutas)
+
+    def _menu(self, punto) -> None:
         item = self.arbol.itemAt(punto)
+        if item is not None and item.data(0, ROL_CARPETA_PC):
+            clave = item.data(0, ROL_CARPETA_PC)
+            menu = QMenu(self)
+            menu.addAction("Quitar de la biblioteca (no se borra nada del PC)", lambda: self.quitar_de_pc(clave))
+            menu.exec(self.arbol.viewport().mapToGlobal(punto))
+            return
         if item is None or not item.data(0, ROL_ARCHIVO):
             return
         if not item.isSelected():
@@ -231,3 +374,23 @@ class Biblioteca(QWidget):
         self.btn_agregar.setEnabled(bool(self._seleccion()))
         sonando = bool(ruta) and self.reproductor.actual == ruta
         iconos.poner(self.btn_escuchar, "■ Detener" if sonando else "▶ Escuchar")
+        self._pedir_ficha(ruta if item is not None and item.data(0, ROL_TIPO) == "cancion" else None)
+
+    # ------------------------------------------------------------- ficha
+    def _pedir_ficha(self, ruta: str | None) -> None:
+        if ruta == self._ficha_pedida:
+            return
+        self._ficha_pedida = ruta or ""
+        if not ruta:
+            self.ficha.setText("Elige una canción para ver su información.")
+            return
+        self.ficha.setText(f"{Path(ruta).stem}\nLeyendo información…")
+        hilo = HiloFicha(ruta, str(getattr(self.prefs, "carpeta_separadas", "") or ""))
+        hilo.listo.connect(self._mostrar_ficha)
+        hilo.finished.connect(lambda h=hilo: self._hilos_ficha.remove(h) if h in self._hilos_ficha else None)
+        self._hilos_ficha.append(hilo)  # que no lo borre el recolector mientras trabaja
+        hilo.start()
+
+    def _mostrar_ficha(self, ruta: str, ficha: Ficha) -> None:
+        if ruta == self._ficha_pedida:  # si ya eligió otra, no mostrar la anterior
+            self.ficha.setText(texto_ficha(ficha))
